@@ -164,7 +164,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="Shopee Lite aktif: mode 1 target utama (T1 ORDER) dengan interval default 180 ms."
+                    android:text="Shopee Lite aktif: mode 1 target utama (T1 ORDER) dengan interval default 100 ms."
                     android:textColor="@color/accent_cyan"
                     android:textSize="12sp" />
 
