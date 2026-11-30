@@ -483,6 +483,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
                         if (sessionToken == activeSessionToken) {
                             currentStatusText = "WAR • TAP DIBATALKAN"
                         }
+                        recordGestureDispatch(false)
                         dispatchNextQueuedTap()
                     }
                 }
