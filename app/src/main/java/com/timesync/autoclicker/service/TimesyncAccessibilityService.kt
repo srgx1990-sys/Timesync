@@ -48,6 +48,9 @@ class TimesyncAccessibilityService : AccessibilityService() {
     private var completedTapCount: Int = 0
     @Volatile private var activeTargetPackage: String? = null
     @Volatile private var activeConfig: TimesyncConfig? = null
+    // Toleransi singkat untuk frame transisi ketika Android sementara tidak menyediakan root window.
+    private var lastVerifiedTargetElapsedMs: Long = 0L
+    private val rootWindowGraceMs = 1_200L
 
     // Penanda halaman pembayaran akhir (bukan halaman checkout "Buat Pesanan").
     // Gunakan kombinasi beberapa penanda agar tidak berhenti pada ringkasan checkout.
@@ -96,15 +99,31 @@ class TimesyncAccessibilityService : AccessibilityService() {
         event ?: return
         if (!isRunning) return
         val config = activeConfig ?: return
+        val eventPackage = event.packageName?.toString()
+        if (eventPackage == activeTargetPackage) {
+            lastVerifiedTargetElapsedMs = SystemClock.elapsedRealtime()
+        }
+
+        // Android dapat mengembalikan root=null sesaat saat halaman/overlay berganti.
+        // Jangan mematikan WAR hanya karena satu event tidak memiliki root.
         val root = rootInActiveWindow ?: run {
-            stopAutomation("AUTO-STOP: JENDELA TARGET TIDAK TERSEDIA")
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                eventPackage != null &&
+                eventPackage != packageName &&
+                eventPackage != activeTargetPackage
+            ) {
+                stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+            }
             return
         }
         val foregroundPackage = root.packageName?.toString()
         if (foregroundPackage != activeTargetPackage) {
-            stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+            if (foregroundPackage != null && foregroundPackage != packageName) {
+                stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+            }
             return
         }
+        lastVerifiedTargetElapsedMs = SystemClock.elapsedRealtime()
 
         // Puzzle guard only applies to regular Shopee and only when enabled.
         if (config.puzzleEnabled && isShopeePackage(foregroundPackage)) {
@@ -116,12 +135,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         if (detectPaymentScreen(root)) {
             triggerVibration(shortPulse = true)
             stopAutomation("AUTO-STOP: HALAMAN PEMBAYARAN")
-            return
         }
-
-
-
-
     }
 
     fun startWarSession(config: TimesyncConfig, startGotchaAfterWar: Boolean = false) {
@@ -144,6 +158,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         activeTargetPackage = config.targetApp.packageName
         activeConfig = config
         activeSessionToken = SystemClock.elapsedRealtime()
+        lastVerifiedTargetElapsedMs = activeSessionToken
         isRunning = true
         puzzleAttempts = 0
         consecutiveFailedDispatches = 0
@@ -345,15 +360,24 @@ class TimesyncAccessibilityService : AccessibilityService() {
             stopAutomation("AUTO-STOP: KONFIGURASI SESI HILANG")
             return false
         }
-        val root = rootInActiveWindow ?: run {
-            stopAutomation("AUTO-STOP: JENDELA TARGET TIDAK TERSEDIA")
-            return false
+        val root = rootInActiveWindow
+        if (root == null) {
+            // Izinkan hanya transisi singkat setelah target terakhir terverifikasi.
+            val age = SystemClock.elapsedRealtime() - lastVerifiedTargetElapsedMs
+            if (age !in 0..rootWindowGraceMs) {
+                stopAutomation("AUTO-STOP: TARGET TIDAK TERKONFIRMASI")
+                return false
+            }
+            return true
         }
         val foregroundPackage = root.packageName?.toString()
         if (foregroundPackage != activeTargetPackage) {
-            stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+            if (foregroundPackage != null && foregroundPackage != packageName) {
+                stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+            }
             return false
         }
+        lastVerifiedTargetElapsedMs = SystemClock.elapsedRealtime()
         if (detectPaymentScreen(root)) {
             triggerVibration(shortPulse = true)
             stopAutomation("AUTO-STOP: HALAMAN PEMBAYARAN")
@@ -388,25 +412,66 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
     private fun dispatchTap(x: Float, y: Float) {
         if (!guardBeforeGesture()) return
+
+        // Jalur 1: klik Accessibility Node yang tepat berada di koordinat marker.
+        // Bila berhasil, jangan kirim gesture kedua agar tidak terjadi double tap.
+        val root = rootInActiveWindow
+        if (root != null && clickNodeAtCoordinate(root, x.toInt(), y.toInt())) {
+            consecutiveFailedDispatches = 0
+            completedTapCount++
+            currentStatusText = "WAR • NODE T1 SELESAI #$completedTapCount"
+            return
+        }
+
+        // Jalur 2: fallback gesture pada koordinat yang sama jika target tidak
+        // menyediakan node yang bisa diklik (umum pada sebagian WebView/custom UI).
         val path = Path().apply { moveTo(x, y) }
-        // Give Shopee Lite a more reliable tap duration and expose the actual
-        // Accessibility gesture result in the HUD instead of treating queue
-        // acceptance as proof that the tap reached the screen.
         val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
         val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
                 if (isRunning) {
                     completedTapCount++
-                    currentStatusText = "WAR • TAP T1 SELESAI #$completedTapCount"
+                    currentStatusText = "WAR • GESTURE T1 SELESAI #$completedTapCount"
                 }
             }
 
             override fun onCancelled(gestureDescription: GestureDescription?) {
-                if (isRunning) currentStatusText = "WAR • TAP T1 DIBATALKAN"
+                if (isRunning) currentStatusText = "WAR • GESTURE DIBATALKAN"
             }
         }, handler)
         recordGestureDispatch(accepted)
+    }
+
+    private fun clickNodeAtCoordinate(node: AccessibilityNodeInfo?, x: Int, y: Int): Boolean {
+        if (node == null) return false
+        val bounds = android.graphics.Rect()
+        node.getBoundsInScreen(bounds)
+        if (!bounds.contains(x, y)) return false
+
+        for (index in 0 until node.childCount) {
+            val child = node.getChild(index) ?: continue
+            val clicked = try {
+                clickNodeAtCoordinate(child, x, y)
+            } finally {
+                child.recycle()
+            }
+            if (clicked) return true
+        }
+        return performClickUpwards(node)
+    }
+
+    private fun performClickUpwards(node: AccessibilityNodeInfo?): Boolean {
+        var current = node
+        var depth = 0
+        while (current != null && depth < 6) {
+            if (current.isClickable && current.isEnabled &&
+                current.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            ) return true
+            current = current.parent
+            depth++
+        }
+        return false
     }
 
     private fun dispatchSwipePath(path: Path, durationMs: Long) {
@@ -422,12 +487,26 @@ class TimesyncAccessibilityService : AccessibilityService() {
     private fun isTargetStillForeground(): Boolean {
         if (!isRunning) return false
         val expected = activeTargetPackage
-        val actual = rootInActiveWindow?.packageName?.toString()
-        if (expected == null || actual != expected) {
-            stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+        if (expected == null) {
+            stopAutomation("AUTO-STOP: TARGET SESI HILANG")
             return false
         }
-        return true
+        val root = rootInActiveWindow
+        if (root != null) {
+            val actual = root.packageName?.toString()
+            if (actual != expected) {
+                if (actual != null && actual != packageName) {
+                    stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+                }
+                return false
+            }
+            lastVerifiedTargetElapsedMs = SystemClock.elapsedRealtime()
+            return true
+        }
+        val age = SystemClock.elapsedRealtime() - lastVerifiedTargetElapsedMs
+        if (age in 0..rootWindowGraceMs) return true
+        stopAutomation("AUTO-STOP: TARGET TIDAK TERKONFIRMASI")
+        return false
     }
 
     fun stopAutomation(reason: String = "STOPPED") {
