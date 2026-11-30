@@ -240,33 +240,47 @@ class TimesyncAccessibilityService : AccessibilityService() {
         startGotchaAfterWar: Boolean
     ) {
         val delayUntilTarget = (targetEpochMs - TimeSyncManager.currentWibEpochMs()).coerceAtLeast(0L)
+        val targetElapsedMs = SystemClock.elapsedRealtime() + delayUntilTarget
+        val endElapsedMs = targetElapsedMs + 6_000L
         val intervalMs = config.repeatIntervalMs.coerceAtLeast(80L)
-        val endElapsedMs = SystemClock.elapsedRealtime() + delayUntilTarget + 6_000L
 
-        handler.postDelayed({
-            if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return@postDelayed
-            currentStatusText = "WAR • T1 REFRESH / SPAM 00–05"
-            val repeatT1 = object : Runnable {
-                override fun run() {
-                    if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return
-                    val now = SystemClock.elapsedRealtime()
-                    if (now >= endElapsedMs) {
-                        if (startGotchaAfterWar) {
-                            currentStatusText = "WAR SELESAI • MEMULAI GOTCHA"
-                            startGotchaSession(config.copy(runMode = com.timesync.autoclicker.model.RunMode.GOTCHA))
-                        } else {
-                            stopAutomation("WAR SELESAI • T1 SPAM 00–05")
-                        }
-                        return
-                    }
-                    // Semua tap diarahkan ke T1 yang sama; tidak ada klik T2.
-                    dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat())
-                    handler.postDelayed(this, intervalMs)
+        // Jadwal berbasis elapsedRealtime agar tidak terpengaruh perubahan jam sistem
+        // setelah NTP mengunci offset. Polling dipercepat mendekati waktu tembak.
+        val startScheduler = object : Runnable {
+            override fun run() {
+                if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return
+                val remaining = targetElapsedMs - SystemClock.elapsedRealtime()
+                if (remaining > 0L) {
+                    handler.postDelayed(this, when {
+                        remaining > 500L -> 20L
+                        remaining > 100L -> 5L
+                        else -> 1L
+                    })
+                    return
                 }
+
+                currentStatusText = "WAR • T1 REFRESH / SPAM 00–05"
+                val repeatT1 = object : Runnable {
+                    override fun run() {
+                        if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return
+                        if (SystemClock.elapsedRealtime() >= endElapsedMs) {
+                            if (startGotchaAfterWar) {
+                                currentStatusText = "WAR SELESAI • MEMULAI GOTCHA"
+                                startGotchaSession(config.copy(runMode = com.timesync.autoclicker.model.RunMode.GOTCHA))
+                            } else {
+                                stopAutomation("WAR SELESAI • T1 SPAM 00–05")
+                            }
+                            return
+                        }
+                        // Mode 1-target: seluruh tap hanya pada T1; tidak ada T2/popup detector.
+                        dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat())
+                        handler.postDelayed(this, intervalMs)
+                    }
+                }
+                repeatT1.run()
             }
-            // Klik pertama tepat pada awal detik target (detik 00).
-            repeatT1.run()
-        }, delayUntilTarget)
+        }
+        handler.post(startScheduler)
     }
 
     private fun runWarClickLoop(config: TimesyncConfig, token: Long) {
