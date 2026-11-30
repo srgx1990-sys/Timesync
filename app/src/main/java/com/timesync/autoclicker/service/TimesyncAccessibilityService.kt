@@ -468,17 +468,21 @@ class TimesyncAccessibilityService : AccessibilityService() {
             val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
                 override fun onCompleted(gestureDescription: GestureDescription?) {
                     tapGestureInFlight = false
-                    if (isRunning && sessionToken == activeSessionToken) {
-                        completedTapCount++
-                        currentStatusText = "WAR • TAP SELESAI #$completedTapCount"
+                    if (isRunning) {
+                        if (sessionToken == activeSessionToken) {
+                            completedTapCount++
+                            currentStatusText = "WAR • TAP SELESAI #$completedTapCount"
+                        }
                         dispatchNextQueuedTap()
                     }
                 }
 
                 override fun onCancelled(gestureDescription: GestureDescription?) {
                     tapGestureInFlight = false
-                    if (isRunning && sessionToken == activeSessionToken) {
-                        currentStatusText = "WAR • TAP DIBATALKAN"
+                    if (isRunning) {
+                        if (sessionToken == activeSessionToken) {
+                            currentStatusText = "WAR • TAP DIBATALKAN"
+                        }
                         dispatchNextQueuedTap()
                     }
                 }
