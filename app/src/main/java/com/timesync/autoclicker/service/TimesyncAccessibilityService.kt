@@ -17,7 +17,6 @@ import com.timesync.autoclicker.engine.PuzzleSolverEngine
 import com.timesync.autoclicker.model.TimesyncConfig
 import com.timesync.autoclicker.util.PrefsManager
 import com.timesync.autoclicker.util.TimeSyncManager
-import kotlin.random.Random
 import java.util.ArrayDeque
 
 class TimesyncAccessibilityService : AccessibilityService() {
@@ -216,7 +215,6 @@ class TimesyncAccessibilityService : AccessibilityService() {
         gotchaDeadlineElapsedMs = SystemClock.elapsedRealtime() + maxDurationMs
         currentStatusText = "GOTCHA! (${config.gotchaMaxMinutes}m)"
 
-        var cycleCount = 0
         val gotchaLoop = object : Runnable {
             override fun run() {
                 if (!isRunning || token != activeSessionToken) return
@@ -228,8 +226,6 @@ class TimesyncAccessibilityService : AccessibilityService() {
                 }
 
                 executeTargetSequence(config, token)
-                cycleCount++
-
                 // Gunakan interval yang dipilih pengguna secara konsisten pada WAR dan GOTCHA.
                 // Untuk T1+T2, satu siklus tidak boleh dimulai sebelum jeda T1->T2 selesai
                 // ditambah ruang aman agar gesture T2 sempat diproses Android.
@@ -257,7 +253,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         val delayUntilTarget = (targetEpochMs - TimeSyncManager.currentWibEpochMs()).coerceAtLeast(0L)
         val targetElapsedMs = SystemClock.elapsedRealtime() + delayUntilTarget
         val endElapsedMs = targetElapsedMs + 6_000L
-        val intervalMs = config.repeatIntervalMs.coerceAtLeast(80L)
+        val intervalMs = config.repeatIntervalMs.coerceIn(80L, 2_000L)
 
         // Jadwal berbasis elapsedRealtime agar tidak terpengaruh perubahan jam sistem
         // setelah NTP mengunci offset. Polling dipercepat mendekati waktu tembak.
