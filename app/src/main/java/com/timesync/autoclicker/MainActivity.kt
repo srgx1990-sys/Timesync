@@ -104,9 +104,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.chipGroupApp.setOnCheckedStateChangeListener { _, _ ->
-            if (binding.chipShopeeLite.isChecked) {
-                binding.etRepeatInterval.setText("180")
-            }
+            // Jangan timpa interval kustom saat pengguna mengganti aplikasi target.
             updateModeHints()
         }
 
@@ -180,7 +178,10 @@ class MainActivity : AppCompatActivity() {
             clockOffsetMs = TimeSyncManager.lockedOffsetMs,
             t1CorrectionMs = binding.etT1Correction.text?.toString()?.toLongOrNull() ?: -35L,
             t1ToT2DelayMs = binding.etT1ToT2Delay.text?.toString()?.toLongOrNull() ?: 120L,
-            repeatIntervalMs = binding.etRepeatInterval.text?.toString()?.toLongOrNull() ?: 180L,
+            // Interval berlaku untuk WAR dan GOTCHA pada semua target.
+            // Batas bawah menjaga gesture tidak menumpuk; batas atas 2 detik.
+            repeatIntervalMs = (binding.etRepeatInterval.text?.toString()?.toLongOrNull() ?: 180L)
+                .coerceIn(80L, 2_000L),
             gotchaMaxMinutes = binding.etGotchaMinutes.text?.toString()?.toIntOrNull()?.coerceIn(1, 60) ?: 10,
             puzzleEnabled = binding.cbShopeePuzzle.isChecked,
             autoStopOnPayment = true
