@@ -53,6 +53,39 @@ jobs:
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
 
+      - name: Run APK on Android virtual device (Pixel 6, API 35)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-boot-timeout: 600
+          script: |
+            set -euxo pipefail
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell appops set com.timesync.autoclicker SYSTEM_ALERT_WINDOW allow
+            adb shell pm grant com.timesync.autoclicker android.permission.POST_NOTIFICATIONS || true
+            adb shell settings put secure enabled_accessibility_services com.timesync.autoclicker/.service.TimesyncAccessibilityService
+            adb shell settings put secure accessibility_enabled 1
+            adb shell am start -n com.timesync.autoclicker/.MainActivity
+            sleep 8
+            adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep 'com.timesync.autoclicker'
+            adb shell dumpsys accessibility | grep -F 'com.timesync.autoclicker/.service.TimesyncAccessibilityService'
+            adb shell uiautomator dump /sdcard/timesync-window.xml
+            adb pull /sdcard/timesync-window.xml timesync-window.xml
+            grep -F 'Timesync' timesync-window.xml
+
+      - name: Upload emulator smoke-test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Timesync-emulator-smoke-test
+          path: timesync-window.xml
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
