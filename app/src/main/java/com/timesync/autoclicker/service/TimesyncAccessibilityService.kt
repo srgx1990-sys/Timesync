@@ -18,6 +18,7 @@ import com.timesync.autoclicker.model.TimesyncConfig
 import com.timesync.autoclicker.util.PrefsManager
 import com.timesync.autoclicker.util.TimeSyncManager
 import kotlin.random.Random
+import java.util.ArrayDeque
 
 class TimesyncAccessibilityService : AccessibilityService() {
 
@@ -46,6 +47,10 @@ class TimesyncAccessibilityService : AccessibilityService() {
     private var gotchaDeadlineElapsedMs: Long = 0L
     private var consecutiveFailedDispatches: Int = 0
     private var completedTapCount: Int = 0
+    // Semua tap diserialkan: Android membatalkan gesture yang masih berjalan
+    // bila gesture baru dikirim sebelum gesture sebelumnya selesai.
+    private val pendingTapQueue = ArrayDeque<Pair<Float, Float>>()
+    private var tapGestureInFlight: Boolean = false
     @Volatile private var activeTargetPackage: String? = null
     @Volatile private var activeConfig: TimesyncConfig? = null
     // Toleransi singkat untuk frame transisi ketika Android sementara tidak menyediakan root window.
@@ -220,7 +225,10 @@ class TimesyncAccessibilityService : AccessibilityService() {
                 cycleCount++
 
                 // Ritme santai 180-320 ms + micro-pause berkala setiap 8 siklus
-                val baseInterval = Random.nextLong(180L, 321L)
+                val randomInterval = Random.nextLong(180L, 321L)
+                val sequenceMinimum = if (config.targetApp.singleTargetDefault) 0L
+                    else config.t1ToT2DelayMs.coerceAtLeast(30L) + 80L
+                val baseInterval = maxOf(randomInterval, sequenceMinimum)
                 val microPause = if (cycleCount % 8 == 0) Random.nextLong(220L, 420L) else 0L
                 handler.postDelayed(this, baseInterval + microPause)
             }
@@ -286,7 +294,9 @@ class TimesyncAccessibilityService : AccessibilityService() {
     private fun runWarClickLoop(config: TimesyncConfig, token: Long) {
         // Start the stale-UI window when execution begins, not while waiting for
         // a target time that may be minutes or hours in the future.
-        val intervalMs = config.repeatIntervalMs.coerceAtLeast(80L)
+        val configuredIntervalMs = config.repeatIntervalMs.coerceAtLeast(80L)
+        val intervalMs = if (config.targetApp.singleTargetDefault) configuredIntervalMs
+            else maxOf(configuredIntervalMs, config.t1ToT2DelayMs.coerceAtLeast(30L) + 80L)
         val warLoop = object : Runnable {
             override fun run() {
                 if (!isRunning || token != activeSessionToken) return
@@ -426,10 +436,24 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
     private fun dispatchTap(x: Float, y: Float) {
         if (!guardBeforeGesture()) return
+        pendingTapQueue.addLast(x to y)
+        dispatchNextQueuedTap()
+    }
 
-        // Pertahankan metode tap aplikasi terbaru: satu dispatchGesture pada
-        // koordinat pusat marker. Tidak memakai AccessibilityNode ACTION_CLICK
-        // agar tidak mengubah perilaku input atau menghasilkan klik ganda.
+    /**
+     * Hanya satu GestureDescription boleh aktif pada satu waktu.
+     * Tap T1/T2 berikutnya menunggu callback tap sebelumnya agar Android
+     * tidak membatalkan gesture yang sedang berjalan.
+     */
+    private fun dispatchNextQueuedTap() {
+        if (!isRunning || tapGestureInFlight || pendingTapQueue.isEmpty()) return
+        if (!guardBeforeGesture()) {
+            pendingTapQueue.clear()
+            return
+        }
+
+        val (x, y) = pendingTapQueue.removeFirst()
+        val sessionToken = activeSessionToken
         val width = resources.displayMetrics.widthPixels.toFloat()
         val height = resources.displayMetrics.heightPixels.toFloat()
         val safeMargin = (10f * resources.displayMetrics.density).coerceAtMost(24f)
@@ -438,19 +462,37 @@ class TimesyncAccessibilityService : AccessibilityService() {
         val path = Path().apply { moveTo(tapX, tapY) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
-        val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
-            override fun onCompleted(gestureDescription: GestureDescription?) {
-                if (isRunning) {
-                    completedTapCount++
-                    currentStatusText = "WAR • TAP SELESAI #$completedTapCount"
-                }
-            }
 
-            override fun onCancelled(gestureDescription: GestureDescription?) {
-                if (isRunning) currentStatusText = "WAR • TAP DIBATALKAN"
+        tapGestureInFlight = true
+        try {
+            val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    tapGestureInFlight = false
+                    if (isRunning && sessionToken == activeSessionToken) {
+                        completedTapCount++
+                        currentStatusText = "WAR • TAP SELESAI #$completedTapCount"
+                        dispatchNextQueuedTap()
+                    }
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    tapGestureInFlight = false
+                    if (isRunning && sessionToken == activeSessionToken) {
+                        currentStatusText = "WAR • TAP DIBATALKAN"
+                        dispatchNextQueuedTap()
+                    }
+                }
+            }, handler)
+            recordGestureDispatch(accepted)
+            if (!accepted) {
+                tapGestureInFlight = false
+                dispatchNextQueuedTap()
             }
-        }, handler)
-        recordGestureDispatch(accepted)
+        } catch (_: Exception) {
+            tapGestureInFlight = false
+            recordGestureDispatch(false)
+            dispatchNextQueuedTap()
+        }
     }
 
     private fun dispatchSwipePath(path: Path, durationMs: Long) {
@@ -494,6 +536,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         activeConfig = null
         activeSessionToken = -1L
         handler.removeCallbacksAndMessages(null)
+        pendingTapQueue.clear()
         currentStatusText = reason
     }
 
