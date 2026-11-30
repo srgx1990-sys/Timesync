@@ -177,7 +177,12 @@ class TimesyncAccessibilityService : AccessibilityService() {
             val scheduler = object : Runnable {
                 override fun run() {
                     if (!isRunning || token != activeSessionToken) return
-                    if (!isTargetStillForeground()) return
+                    // Jangan auto-stop saat root sementara null ketika menunggu target time.
+                    val waitingRoot = rootInActiveWindow
+                    if (waitingRoot != null && waitingRoot.packageName?.toString() != activeTargetPackage) {
+                        stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+                        return
+                    }
                     val remaining = targetEpochMs - TimeSyncManager.currentWibEpochMs()
                     when {
                         remaining > 50L -> handler.postDelayed(this, if (remaining > 500L) 100L else 10L)
@@ -257,7 +262,14 @@ class TimesyncAccessibilityService : AccessibilityService() {
         // setelah NTP mengunci offset. Polling dipercepat mendekati waktu tembak.
         val startScheduler = object : Runnable {
             override fun run() {
-                if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return
+                if (!isRunning || token != activeSessionToken) return
+                // Root aksesibilitas dapat null sementara selama menunggu jadwal.
+                // Jangan batalkan sesi karena itu; perpindahan aplikasi tetap dihentikan oleh event/guard.
+                val waitingRoot = rootInActiveWindow
+                if (waitingRoot != null && waitingRoot.packageName?.toString() != activeTargetPackage) {
+                    stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+                    return
+                }
                 val remaining = targetElapsedMs - SystemClock.elapsedRealtime()
                 if (remaining > 0L) {
                     handler.postDelayed(this, when {
