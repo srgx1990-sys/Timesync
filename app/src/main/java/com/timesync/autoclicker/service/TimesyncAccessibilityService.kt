@@ -427,73 +427,30 @@ class TimesyncAccessibilityService : AccessibilityService() {
     private fun dispatchTap(x: Float, y: Float) {
         if (!guardBeforeGesture()) return
 
-        // Jalur 1: klik Accessibility Node yang tepat berada di koordinat marker.
-        // Bila berhasil, jangan kirim gesture kedua agar tidak terjadi double tap.
-        val root = rootInActiveWindow
-        if (root != null && clickNodeAtCoordinate(root, x.toInt(), y.toInt())) {
-            consecutiveFailedDispatches = 0
-            completedTapCount++
-            currentStatusText = "WAR • NODE T1 SELESAI #$completedTapCount"
-            return
-        }
-
-        // Jalur 2: fallback gesture pada koordinat yang sama jika target tidak
-        // menyediakan node yang bisa diklik (umum pada sebagian WebView/custom UI).
-        val path = Path().apply { moveTo(x, y) }
+        // Pertahankan metode tap aplikasi terbaru: satu dispatchGesture pada
+        // koordinat pusat marker. Tidak memakai AccessibilityNode ACTION_CLICK
+        // agar tidak mengubah perilaku input atau menghasilkan klik ganda.
+        val width = resources.displayMetrics.widthPixels.toFloat()
+        val height = resources.displayMetrics.heightPixels.toFloat()
+        val safeMargin = (10f * resources.displayMetrics.density).coerceAtMost(24f)
+        val tapX = x.coerceIn(safeMargin, (width - safeMargin).coerceAtLeast(safeMargin + 1f))
+        val tapY = y.coerceIn(safeMargin, (height - safeMargin).coerceAtLeast(safeMargin + 1f))
+        val path = Path().apply { moveTo(tapX, tapY) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
         val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
                 if (isRunning) {
                     completedTapCount++
-                    currentStatusText = "WAR • GESTURE T1 SELESAI #$completedTapCount"
+                    currentStatusText = "WAR • TAP SELESAI #$completedTapCount"
                 }
             }
 
             override fun onCancelled(gestureDescription: GestureDescription?) {
-                if (isRunning) currentStatusText = "WAR • GESTURE DIBATALKAN"
+                if (isRunning) currentStatusText = "WAR • TAP DIBATALKAN"
             }
         }, handler)
         recordGestureDispatch(accepted)
-    }
-
-    private fun clickNodeAtCoordinate(node: AccessibilityNodeInfo?, x: Int, y: Int): Boolean {
-        if (node == null) return false
-        val bounds = android.graphics.Rect()
-        node.getBoundsInScreen(bounds)
-        if (!bounds.contains(x, y)) return false
-
-        for (index in 0 until node.childCount) {
-            val child = node.getChild(index) ?: continue
-            val clicked = try {
-                clickNodeAtCoordinate(child, x, y)
-            } finally {
-                child.recycle()
-            }
-            if (clicked) return true
-        }
-        return performClickUpwards(node)
-    }
-
-    private fun performClickUpwards(node: AccessibilityNodeInfo?): Boolean {
-        var current = node
-        var ownsCurrent = false
-        var depth = 0
-        while (current != null && depth < 6) {
-            if (current.isClickable && current.isEnabled &&
-                current.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            ) {
-                if (ownsCurrent) current.recycle()
-                return true
-            }
-            val parent = current.parent
-            if (ownsCurrent) current.recycle()
-            current = parent
-            ownsCurrent = true
-            depth++
-        }
-        if (ownsCurrent) current?.recycle()
-        return false
     }
 
     private fun dispatchSwipePath(path: Path, durationMs: Long) {
