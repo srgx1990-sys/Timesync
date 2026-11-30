@@ -187,8 +187,12 @@ class TimesyncAccessibilityService : AccessibilityService() {
                         remaining > 50L -> handler.postDelayed(this, if (remaining > 500L) 100L else 10L)
                         remaining > 0L -> handler.postDelayed(this, 1L)
                         else -> {
-                            currentStatusText = "WAR EXECUTING!"
-                            runWarClickLoop(config, token)
+                            currentStatusText = "TARGET TIME TERCAPAI • VERIFIKASI LAYAR"
+                            verifyTargetBeforeScheduledStart(token) {
+                                if (!isRunning || token != activeSessionToken) return@verifyTargetBeforeScheduledStart
+                                currentStatusText = "WAR EXECUTING!"
+                                runWarClickLoop(config, token)
+                            }
                         }
                     }
                 }
@@ -277,8 +281,11 @@ class TimesyncAccessibilityService : AccessibilityService() {
                     return
                 }
 
-                currentStatusText = "WAR • T1 REFRESH / SPAM 00–05"
-                val repeatT1 = object : Runnable {
+                currentStatusText = "TARGET TIME TERCAPAI • VERIFIKASI LAYAR"
+                verifyTargetBeforeScheduledStart(token) {
+                    if (!isRunning || token != activeSessionToken) return@verifyTargetBeforeScheduledStart
+                    currentStatusText = "WAR • T1 REFRESH / SPAM 00–05"
+                    val repeatT1 = object : Runnable {
                     override fun run() {
                         if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return
                         if (SystemClock.elapsedRealtime() >= endElapsedMs) {
@@ -294,12 +301,44 @@ class TimesyncAccessibilityService : AccessibilityService() {
                         dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat())
                         handler.postDelayed(this, intervalMs)
                     }
+                    }
+                    repeatT1.run()
                 }
-                repeatT1.run()
             }
         }
         handler.post(startScheduler)
     }
+
+    /**
+     * Saat menunggu target time, root Accessibility kadang sementara null.
+     * Jangan langsung mengirim tap berdasarkan root lama: tunggu sampai target
+     * terverifikasi kembali, maksimal 3 detik setelah jadwal, lalu fail-safe STOP.
+     */
+    private fun verifyTargetBeforeScheduledStart(token: Long, onVerified: () -> Unit) {
+        if (!isRunning || token != activeSessionToken) return
+        val expected = activeTargetPackage
+        val root = rootInActiveWindow
+        if (root != null) {
+            val actual = root.packageName?.toString()
+            if (actual != expected) {
+                stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+                return
+            }
+            lastVerifiedTargetElapsedMs = SystemClock.elapsedRealtime()
+            onVerified()
+            return
+        }
+        val deadline = scheduledRootRetryDeadline[token]
+            ?: (SystemClock.elapsedRealtime() + 3_000L).also { scheduledRootRetryDeadline[token] = it }
+        if (SystemClock.elapsedRealtime() < deadline) {
+            handler.postDelayed({ verifyTargetBeforeScheduledStart(token, onVerified) }, 25L)
+        } else {
+            scheduledRootRetryDeadline.remove(token)
+            stopAutomation("AUTO-STOP: TARGET TIDAK TERKONFIRMASI SAAT WAKTU WAR")
+        }
+    }
+
+    private val scheduledRootRetryDeadline = mutableMapOf<Long, Long>()
 
     private fun runWarClickLoop(config: TimesyncConfig, token: Long) {
         // Start the stale-UI window when execution begins, not while waiting for
