@@ -230,7 +230,9 @@ class OverlayHudService : Service() {
         // LayoutParams memakai koordinat window; Accessibility gesture memakai
         // koordinat layar. Kalibrasikan setelah view terpasang agar titik tap
         // tepat di tengah marker yang benar-benar terlihat.
-        alignMarkerToScreenPoint(markerT1View!!, t1Params, config.t1X, config.t1Y)
+        markerT1View!!.post {
+            alignMarkerToScreenPoint(markerT1View!!, t1Params, config.t1X, config.t1Y)
+        }
 
         // 3. Marker T2 (disembunyikan selama sesi WAR aktif)
         if (!config.targetApp.singleTargetDefault) {
@@ -253,7 +255,9 @@ class OverlayHudService : Service() {
                 saveCurrentMarkerCoordinates()
             }
             windowManager.addView(markerT2View, t2Params)
-            alignMarkerToScreenPoint(markerT2View!!, t2Params, config.t2X, config.t2Y)
+            markerT2View!!.post {
+                alignMarkerToScreenPoint(markerT2View!!, t2Params, config.t2X, config.t2Y)
+            }
         }
         syncWarUiState()
     }
@@ -395,8 +399,9 @@ class OverlayHudService : Service() {
     ) {
         val location = IntArray(2)
         view.getLocationOnScreen(location)
-        val actualCenterX = location[0] + view.width / 2
-        val actualCenterY = location[1] + view.height / 2
+        val markerHalf = dpToPx(23)
+        val actualCenterX = location[0] + markerHalf
+        val actualCenterY = location[1] + markerHalf
         params.x += screenCenterX - actualCenterX
         params.y += screenCenterY - actualCenterY
         runCatching { windowManager.updateViewLayout(view, params) }
@@ -405,7 +410,8 @@ class OverlayHudService : Service() {
     private fun markerScreenCenter(view: View): Pair<Int, Int> {
         val location = IntArray(2)
         view.getLocationOnScreen(location)
-        return (location[0] + view.width / 2) to (location[1] + view.height / 2)
+        val markerHalf = dpToPx(23)
+        return (location[0] + markerHalf) to (location[1] + markerHalf)
     }
 
     private fun saveCurrentMarkerCoordinates() {
