@@ -164,7 +164,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="Shopee Lite aktif: mode 1 target utama (T1 ORDER) dengan interval default 180 ms."
+                    android:text="Shopee Lite aktif: mode 1 target utama (T1 ORDER) dengan interval default 100 ms."
                     android:textColor="@color/accent_cyan"
                     android:textSize="12sp" />
 
@@ -380,7 +380,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:inputType="number"
-                            android:text="180" />
+                            android:text="100" />
                     </com.google.android.material.textfield.TextInputLayout>
 
                     <com.google.android.material.textfield.TextInputLayout
@@ -399,6 +399,14 @@
                             android:text="10" />
                     </com.google.android.material.textfield.TextInputLayout>
                 </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Kecepatan klik: interval antar siklus dalam ms. Default 100 ms; rentang 50–1.000 ms. Mode T1+T2 otomatis menjaga jeda agar dua target tidak bertabrakan."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
 
                 <TextView
                     android:id="@+id/tvCoordinatesStatus"

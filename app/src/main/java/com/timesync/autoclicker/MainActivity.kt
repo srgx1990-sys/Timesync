@@ -104,9 +104,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.chipGroupApp.setOnCheckedStateChangeListener { _, _ ->
-            if (binding.chipShopeeLite.isChecked) {
-                binding.etRepeatInterval.setText("180")
-            }
+            // Jangan timpa interval kustom saat pengguna mengganti aplikasi target.
             updateModeHints()
         }
 
@@ -180,7 +178,10 @@ class MainActivity : AppCompatActivity() {
             clockOffsetMs = TimeSyncManager.lockedOffsetMs,
             t1CorrectionMs = binding.etT1Correction.text?.toString()?.toLongOrNull() ?: -35L,
             t1ToT2DelayMs = binding.etT1ToT2Delay.text?.toString()?.toLongOrNull() ?: 120L,
-            repeatIntervalMs = binding.etRepeatInterval.text?.toString()?.toLongOrNull() ?: 180L,
+            // Interval berlaku untuk WAR dan GOTCHA pada semua target.
+            // Rentang pengaturan interval: 50–1.000 ms; default 100 ms.
+            repeatIntervalMs = (binding.etRepeatInterval.text?.toString()?.toLongOrNull() ?: 100L)
+                .coerceIn(50L, 1_000L),
             gotchaMaxMinutes = binding.etGotchaMinutes.text?.toString()?.toIntOrNull()?.coerceIn(1, 60) ?: 10,
             puzzleEnabled = binding.cbShopeePuzzle.isChecked,
             autoStopOnPayment = true
@@ -190,7 +191,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateModeHints() {
         binding.tvAppModeHint.text = when {
             binding.chipShopeeLite.isChecked ->
-                "Shopee Lite aktif: mode 1 target utama (T1 ORDER) dengan interval default 180 ms."
+                "Shopee Lite aktif: mode 1 target utama (T1 ORDER) dengan interval default 100 ms."
             binding.chipShopee.isChecked ->
                 "Shopee aktif: mode multi-target (T1 → T2) dengan jeda terkalibrasi."
             else ->
@@ -198,9 +199,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.tvRunModeInfo.text = if (binding.chipModeGotcha.isChecked) {
-            "Setelah rangkaian WAR selesai, Gotcha berjalan dengan ritme 180–320 ms dan Auto-Stop sesuai batas menit."
+            "Gotcha memakai interval klik yang sama dengan pengaturan Interval WAR (default 100 ms), dan Auto-Stop sesuai batas menit."
         } else {
-            "Mode WAR: Tembak tepat di jam target WIB dengan koreksi presisi."
+            "Mode WAR: Tembak tepat di jam target WIB. Interval klik dapat diatur dalam milidetik."
         }
     }
 

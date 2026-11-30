@@ -12,12 +12,14 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.view.accessibility.AccessibilityEvent
+import android.util.DisplayMetrics
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import com.timesync.autoclicker.engine.PuzzleSolverEngine
 import com.timesync.autoclicker.model.TimesyncConfig
 import com.timesync.autoclicker.util.PrefsManager
 import com.timesync.autoclicker.util.TimeSyncManager
-import kotlin.random.Random
+import java.util.ArrayDeque
 
 class TimesyncAccessibilityService : AccessibilityService() {
 
@@ -41,13 +43,21 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var activeSessionToken: Long = 0L
+    private var sessionSequence: Long = 0L
     private var puzzleAttempts: Int = 0
     private var lastPuzzleAttemptMs: Long = 0L
     private var gotchaDeadlineElapsedMs: Long = 0L
     private var consecutiveFailedDispatches: Int = 0
     private var completedTapCount: Int = 0
+    // Semua tap diserialkan: Android membatalkan gesture yang masih berjalan
+    // bila gesture baru dikirim sebelum gesture sebelumnya selesai.
+    private val pendingTapQueue = ArrayDeque<Pair<Float, Float>>()
+    private var tapGestureInFlight: Boolean = false
     @Volatile private var activeTargetPackage: String? = null
     @Volatile private var activeConfig: TimesyncConfig? = null
+    // Toleransi singkat untuk frame transisi ketika Android sementara tidak menyediakan root window.
+    private var lastVerifiedTargetElapsedMs: Long = 0L
+    private val rootWindowGraceMs = 1_200L
 
     // Penanda halaman pembayaran akhir (bukan halaman checkout "Buat Pesanan").
     // Gunakan kombinasi beberapa penanda agar tidak berhenti pada ringkasan checkout.
@@ -96,15 +106,30 @@ class TimesyncAccessibilityService : AccessibilityService() {
         event ?: return
         if (!isRunning) return
         val config = activeConfig ?: return
+        val eventPackage = event.packageName?.toString()
+        if (eventPackage == activeTargetPackage) {
+            lastVerifiedTargetElapsedMs = SystemClock.elapsedRealtime()
+        }
+
+        // Android dapat mengembalikan root=null sesaat saat halaman/overlay berganti.
+        // Jangan mematikan WAR hanya karena satu event tidak memiliki root.
         val root = rootInActiveWindow ?: run {
-            stopAutomation("AUTO-STOP: JENDELA TARGET TIDAK TERSEDIA")
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                eventPackage != null &&
+                eventPackage != activeTargetPackage
+            ) {
+                stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+            }
             return
         }
         val foregroundPackage = root.packageName?.toString()
         if (foregroundPackage != activeTargetPackage) {
-            stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+            if (foregroundPackage != null) {
+                stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+            }
             return
         }
+        lastVerifiedTargetElapsedMs = SystemClock.elapsedRealtime()
 
         // Puzzle guard only applies to regular Shopee and only when enabled.
         if (config.puzzleEnabled && isShopeePackage(foregroundPackage)) {
@@ -116,12 +141,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         if (detectPaymentScreen(root)) {
             triggerVibration(shortPulse = true)
             stopAutomation("AUTO-STOP: HALAMAN PEMBAYARAN")
-            return
         }
-
-
-
-
     }
 
     fun startWarSession(config: TimesyncConfig, startGotchaAfterWar: Boolean = false) {
@@ -143,7 +163,8 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
         activeTargetPackage = config.targetApp.packageName
         activeConfig = config
-        activeSessionToken = SystemClock.elapsedRealtime()
+        activeSessionToken = ++sessionSequence
+        lastVerifiedTargetElapsedMs = SystemClock.elapsedRealtime()
         isRunning = true
         puzzleAttempts = 0
         consecutiveFailedDispatches = 0
@@ -157,14 +178,23 @@ class TimesyncAccessibilityService : AccessibilityService() {
             val scheduler = object : Runnable {
                 override fun run() {
                     if (!isRunning || token != activeSessionToken) return
-                    if (!isTargetStillForeground()) return
+                    // Jangan auto-stop saat root sementara null ketika menunggu target time.
+                    val waitingRoot = rootInActiveWindow
+                    if (waitingRoot != null && waitingRoot.packageName?.toString() != activeTargetPackage) {
+                        stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+                        return
+                    }
                     val remaining = targetEpochMs - TimeSyncManager.currentWibEpochMs()
                     when {
                         remaining > 50L -> handler.postDelayed(this, if (remaining > 500L) 100L else 10L)
                         remaining > 0L -> handler.postDelayed(this, 1L)
                         else -> {
-                            currentStatusText = "WAR EXECUTING!"
-                            runWarClickLoop(config, token)
+                            currentStatusText = "TARGET TIME TERCAPAI • VERIFIKASI LAYAR"
+                            verifyTargetBeforeScheduledStart(token) {
+                                if (!isRunning || token != activeSessionToken) return@verifyTargetBeforeScheduledStart
+                                currentStatusText = "WAR EXECUTING!"
+                                runWarClickLoop(config, token)
+                            }
                         }
                     }
                 }
@@ -181,7 +211,8 @@ class TimesyncAccessibilityService : AccessibilityService() {
         }
         activeTargetPackage = config.targetApp.packageName
         activeConfig = config
-        activeSessionToken = SystemClock.elapsedRealtime()
+        activeSessionToken = ++sessionSequence
+        lastVerifiedTargetElapsedMs = SystemClock.elapsedRealtime()
         isRunning = true
         puzzleAttempts = 0
         consecutiveFailedDispatches = 0
@@ -190,7 +221,6 @@ class TimesyncAccessibilityService : AccessibilityService() {
         gotchaDeadlineElapsedMs = SystemClock.elapsedRealtime() + maxDurationMs
         currentStatusText = "GOTCHA! (${config.gotchaMaxMinutes}m)"
 
-        var cycleCount = 0
         val gotchaLoop = object : Runnable {
             override fun run() {
                 if (!isRunning || token != activeSessionToken) return
@@ -202,12 +232,14 @@ class TimesyncAccessibilityService : AccessibilityService() {
                 }
 
                 executeTargetSequence(config, token)
-                cycleCount++
-
-                // Ritme santai 180-320 ms + micro-pause berkala setiap 8 siklus
-                val baseInterval = Random.nextLong(180L, 321L)
-                val microPause = if (cycleCount % 8 == 0) Random.nextLong(220L, 420L) else 0L
-                handler.postDelayed(this, baseInterval + microPause)
+                // Gunakan interval yang dipilih pengguna secara konsisten pada WAR dan GOTCHA.
+                // Untuk T1+T2, satu siklus tidak boleh dimulai sebelum jeda T1->T2 selesai
+                // ditambah ruang aman agar gesture T2 sempat diproses Android.
+                val configuredInterval = config.repeatIntervalMs.coerceIn(50L, 1_000L)
+                val sequenceMinimum = if (config.targetApp.singleTargetDefault) 80L
+                    else config.t1ToT2DelayMs.coerceAtLeast(30L) + 80L
+                val cycleInterval = maxOf(configuredInterval, sequenceMinimum)
+                handler.postDelayed(this, cycleInterval)
             }
         }
         handler.post(gotchaLoop)
@@ -225,39 +257,98 @@ class TimesyncAccessibilityService : AccessibilityService() {
         startGotchaAfterWar: Boolean
     ) {
         val delayUntilTarget = (targetEpochMs - TimeSyncManager.currentWibEpochMs()).coerceAtLeast(0L)
-        val intervalMs = config.repeatIntervalMs.coerceAtLeast(80L)
-        val endElapsedMs = SystemClock.elapsedRealtime() + delayUntilTarget + 6_000L
+        val targetElapsedMs = SystemClock.elapsedRealtime() + delayUntilTarget
+        val endElapsedMs = targetElapsedMs + 6_000L
+        val intervalMs = config.repeatIntervalMs.coerceIn(50L, 1_000L)
 
-        handler.postDelayed({
-            if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return@postDelayed
-            currentStatusText = "WAR • T1 REFRESH / SPAM 00–05"
-            val repeatT1 = object : Runnable {
-                override fun run() {
-                    if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return
-                    val now = SystemClock.elapsedRealtime()
-                    if (now >= endElapsedMs) {
-                        if (startGotchaAfterWar) {
-                            currentStatusText = "WAR SELESAI • MEMULAI GOTCHA"
-                            startGotchaSession(config.copy(runMode = com.timesync.autoclicker.model.RunMode.GOTCHA))
-                        } else {
-                            stopAutomation("WAR SELESAI • T1 SPAM 00–05")
+        // Jadwal berbasis elapsedRealtime agar tidak terpengaruh perubahan jam sistem
+        // setelah NTP mengunci offset. Polling dipercepat mendekati waktu tembak.
+        val startScheduler = object : Runnable {
+            override fun run() {
+                if (!isRunning || token != activeSessionToken) return
+                // Root aksesibilitas dapat null sementara selama menunggu jadwal.
+                // Jangan batalkan sesi karena itu; perpindahan aplikasi tetap dihentikan oleh event/guard.
+                val waitingRoot = rootInActiveWindow
+                if (waitingRoot != null && waitingRoot.packageName?.toString() != activeTargetPackage) {
+                    stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+                    return
+                }
+                val remaining = targetElapsedMs - SystemClock.elapsedRealtime()
+                if (remaining > 0L) {
+                    handler.postDelayed(this, when {
+                        remaining > 500L -> 20L
+                        remaining > 100L -> 5L
+                        else -> 1L
+                    })
+                    return
+                }
+
+                currentStatusText = "TARGET TIME TERCAPAI • VERIFIKASI LAYAR"
+                verifyTargetBeforeScheduledStart(token) {
+                    if (!isRunning || token != activeSessionToken) return@verifyTargetBeforeScheduledStart
+                    currentStatusText = "WAR • T1 REFRESH / SPAM 00–05"
+                    val repeatT1 = object : Runnable {
+                    override fun run() {
+                        if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return
+                        if (SystemClock.elapsedRealtime() >= endElapsedMs) {
+                            if (startGotchaAfterWar) {
+                                currentStatusText = "WAR SELESAI • MEMULAI GOTCHA"
+                                startGotchaSession(config.copy(runMode = com.timesync.autoclicker.model.RunMode.GOTCHA))
+                            } else {
+                                stopAutomation("WAR SELESAI • $completedTapCount GESTUR SELESAI (TARGET BELUM TERVERIFIKASI)")
+                            }
+                            return
                         }
-                        return
+                        // Mode 1-target: seluruh tap hanya pada T1; tidak ada T2/popup detector.
+                        dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat())
+                        handler.postDelayed(this, intervalMs)
                     }
-                    // Semua tap diarahkan ke T1 yang sama; tidak ada klik T2.
-                    dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat())
-                    handler.postDelayed(this, intervalMs)
+                    }
+                    repeatT1.run()
                 }
             }
-            // Klik pertama tepat pada awal detik target (detik 00).
-            repeatT1.run()
-        }, delayUntilTarget)
+        }
+        handler.post(startScheduler)
     }
+
+    /**
+     * Saat menunggu target time, root Accessibility kadang sementara null.
+     * Jangan langsung mengirim tap berdasarkan root lama: tunggu sampai target
+     * terverifikasi kembali, maksimal 3 detik setelah jadwal, lalu fail-safe STOP.
+     */
+    private fun verifyTargetBeforeScheduledStart(token: Long, onVerified: () -> Unit) {
+        if (!isRunning || token != activeSessionToken) return
+        val expected = activeTargetPackage
+        val root = rootInActiveWindow
+        if (root != null) {
+            val actual = root.packageName?.toString()
+            if (actual != expected) {
+                stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+                return
+            }
+            lastVerifiedTargetElapsedMs = SystemClock.elapsedRealtime()
+            scheduledRootRetryDeadline.remove(token)
+            onVerified()
+            return
+        }
+        val deadline = scheduledRootRetryDeadline[token]
+            ?: (SystemClock.elapsedRealtime() + 3_000L).also { scheduledRootRetryDeadline[token] = it }
+        if (SystemClock.elapsedRealtime() < deadline) {
+            handler.postDelayed({ verifyTargetBeforeScheduledStart(token, onVerified) }, 25L)
+        } else {
+            scheduledRootRetryDeadline.remove(token)
+            stopAutomation("AUTO-STOP: TARGET TIDAK TERKONFIRMASI SAAT WAKTU WAR")
+        }
+    }
+
+    private val scheduledRootRetryDeadline = mutableMapOf<Long, Long>()
 
     private fun runWarClickLoop(config: TimesyncConfig, token: Long) {
         // Start the stale-UI window when execution begins, not while waiting for
         // a target time that may be minutes or hours in the future.
-        val intervalMs = config.repeatIntervalMs.coerceAtLeast(80L)
+        val configuredIntervalMs = config.repeatIntervalMs.coerceIn(50L, 1_000L)
+        val intervalMs = if (config.targetApp.singleTargetDefault) configuredIntervalMs
+            else maxOf(configuredIntervalMs, config.t1ToT2DelayMs.coerceAtLeast(30L) + 80L)
         val warLoop = object : Runnable {
             override fun run() {
                 if (!isRunning || token != activeSessionToken) return
@@ -345,15 +436,24 @@ class TimesyncAccessibilityService : AccessibilityService() {
             stopAutomation("AUTO-STOP: KONFIGURASI SESI HILANG")
             return false
         }
-        val root = rootInActiveWindow ?: run {
-            stopAutomation("AUTO-STOP: JENDELA TARGET TIDAK TERSEDIA")
-            return false
+        val root = rootInActiveWindow
+        if (root == null) {
+            // Izinkan hanya transisi singkat setelah target terakhir terverifikasi.
+            val age = SystemClock.elapsedRealtime() - lastVerifiedTargetElapsedMs
+            if (age !in 0..rootWindowGraceMs) {
+                stopAutomation("AUTO-STOP: TARGET TIDAK TERKONFIRMASI")
+                return false
+            }
+            return true
         }
         val foregroundPackage = root.packageName?.toString()
         if (foregroundPackage != activeTargetPackage) {
-            stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+            if (foregroundPackage != null) {
+                stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+            }
             return false
         }
+        lastVerifiedTargetElapsedMs = SystemClock.elapsedRealtime()
         if (detectPaymentScreen(root)) {
             triggerVibration(shortPulse = true)
             stopAutomation("AUTO-STOP: HALAMAN PEMBAYARAN")
@@ -388,25 +488,72 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
     private fun dispatchTap(x: Float, y: Float) {
         if (!guardBeforeGesture()) return
-        val path = Path().apply { moveTo(x, y) }
-        // Give Shopee Lite a more reliable tap duration and expose the actual
-        // Accessibility gesture result in the HUD instead of treating queue
-        // acceptance as proof that the tap reached the screen.
+        pendingTapQueue.addLast(x to y)
+        dispatchNextQueuedTap()
+    }
+
+    /**
+     * Hanya satu GestureDescription boleh aktif pada satu waktu.
+     * Tap T1/T2 berikutnya menunggu callback tap sebelumnya agar Android
+     * tidak membatalkan gesture yang sedang berjalan.
+     */
+    private fun dispatchNextQueuedTap() {
+        if (!isRunning || tapGestureInFlight || pendingTapQueue.isEmpty()) return
+        if (!guardBeforeGesture()) {
+            pendingTapQueue.clear()
+            return
+        }
+
+        val (x, y) = pendingTapQueue.removeFirst()
+        val sessionToken = activeSessionToken
+        // Koordinat T1/T2 berasal dari pusat marker pada layar absolut.
+        // Pakai ukuran layar penuh agar posisi dekat status/navigation bar tidak
+        // bergeser akibat displayMetrics aplikasi yang terpotong inset sistem.
+        val displayMetrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(Context.WINDOW_SERVICE) as WindowManager)
+            .defaultDisplay.getRealMetrics(displayMetrics)
+        val tapX = x.coerceIn(0f, (displayMetrics.widthPixels - 1).coerceAtLeast(0).toFloat())
+        val tapY = y.coerceIn(0f, (displayMetrics.heightPixels - 1).coerceAtLeast(0).toFloat())
+        val path = Path().apply { moveTo(tapX, tapY) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
-        val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
-            override fun onCompleted(gestureDescription: GestureDescription?) {
-                if (isRunning) {
-                    completedTapCount++
-                    currentStatusText = "WAR • TAP T1 SELESAI #$completedTapCount"
-                }
-            }
 
-            override fun onCancelled(gestureDescription: GestureDescription?) {
-                if (isRunning) currentStatusText = "WAR • TAP T1 DIBATALKAN"
+        tapGestureInFlight = true
+        try {
+            val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    tapGestureInFlight = false
+                    if (isRunning) {
+                        if (sessionToken == activeSessionToken) {
+                            completedTapCount++
+                            currentStatusText = "WAR • GESTUR SELESAI #$completedTapCount"
+                        }
+                        dispatchNextQueuedTap()
+                    }
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    tapGestureInFlight = false
+                    if (isRunning) {
+                        if (sessionToken == activeSessionToken) {
+                            currentStatusText = "WAR • GESTUR DIBATALKAN"
+                        }
+                        recordGestureDispatch(false)
+                        dispatchNextQueuedTap()
+                    }
+                }
+            }, handler)
+            recordGestureDispatch(accepted)
+            if (!accepted) {
+                tapGestureInFlight = false
+                dispatchNextQueuedTap()
             }
-        }, handler)
-        recordGestureDispatch(accepted)
+        } catch (_: Exception) {
+            tapGestureInFlight = false
+            recordGestureDispatch(false)
+            dispatchNextQueuedTap()
+        }
     }
 
     private fun dispatchSwipePath(path: Path, durationMs: Long) {
@@ -422,12 +569,26 @@ class TimesyncAccessibilityService : AccessibilityService() {
     private fun isTargetStillForeground(): Boolean {
         if (!isRunning) return false
         val expected = activeTargetPackage
-        val actual = rootInActiveWindow?.packageName?.toString()
-        if (expected == null || actual != expected) {
-            stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+        if (expected == null) {
+            stopAutomation("AUTO-STOP: TARGET SESI HILANG")
             return false
         }
-        return true
+        val root = rootInActiveWindow
+        if (root != null) {
+            val actual = root.packageName?.toString()
+            if (actual != expected) {
+                if (actual != null) {
+                    stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+                }
+                return false
+            }
+            lastVerifiedTargetElapsedMs = SystemClock.elapsedRealtime()
+            return true
+        }
+        val age = SystemClock.elapsedRealtime() - lastVerifiedTargetElapsedMs
+        if (age in 0..rootWindowGraceMs) return true
+        stopAutomation("AUTO-STOP: TARGET TIDAK TERKONFIRMASI")
+        return false
     }
 
     fun stopAutomation(reason: String = "STOPPED") {
@@ -436,6 +597,9 @@ class TimesyncAccessibilityService : AccessibilityService() {
         activeConfig = null
         activeSessionToken = -1L
         handler.removeCallbacksAndMessages(null)
+        pendingTapQueue.clear()
+        scheduledRootRetryDeadline.clear()
+        tapGestureInFlight = false
         currentStatusText = reason
     }
 

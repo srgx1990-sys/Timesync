@@ -17,6 +17,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.ViewConfiguration
+import android.util.DisplayMetrics
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
@@ -227,6 +228,12 @@ class OverlayHudService : Service() {
             saveCurrentMarkerCoordinates()
         }
         windowManager.addView(markerT1View, t1Params)
+        // LayoutParams memakai koordinat window; Accessibility gesture memakai
+        // koordinat layar. Kalibrasikan setelah view terpasang agar titik tap
+        // tepat di tengah marker yang benar-benar terlihat.
+        markerT1View!!.post {
+            alignMarkerToScreenPoint(markerT1View!!, t1Params, config.t1X, config.t1Y)
+        }
 
         // 3. Marker T2 (disembunyikan selama sesi WAR aktif)
         if (!config.targetApp.singleTargetDefault) {
@@ -249,6 +256,9 @@ class OverlayHudService : Service() {
                 saveCurrentMarkerCoordinates()
             }
             windowManager.addView(markerT2View, t2Params)
+            markerT2View!!.post {
+                alignMarkerToScreenPoint(markerT2View!!, t2Params, config.t2X, config.t2Y)
+            }
         }
         syncWarUiState()
     }
@@ -281,21 +291,13 @@ class OverlayHudService : Service() {
         if (!::t1Params.isInitialized) return
         val config = prefsManager.loadConfig()
         val half = dpToPx(23)
-        t1Params.x = (config.t1X - half).coerceIn(
-            0, (resources.displayMetrics.widthPixels - dpToPx(46)).coerceAtLeast(0)
-        )
-        t1Params.y = (config.t1Y - half).coerceIn(
-            0, (resources.displayMetrics.heightPixels - dpToPx(46)).coerceAtLeast(0)
-        )
-        markerT1View?.let { runCatching { windowManager.updateViewLayout(it, t1Params) } }
+        markerT1View?.let { view ->
+            alignMarkerToScreenPoint(view, t1Params, config.t1X, config.t1Y)
+        }
         if (::t2Params.isInitialized) {
-            t2Params.x = (config.t2X - half).coerceIn(
-                0, (resources.displayMetrics.widthPixels - dpToPx(46)).coerceAtLeast(0)
-            )
-            t2Params.y = (config.t2Y - half).coerceIn(
-                0, (resources.displayMetrics.heightPixels - dpToPx(46)).coerceAtLeast(0)
-            )
-            markerT2View?.let { runCatching { windowManager.updateViewLayout(it, t2Params) } }
+            markerT2View?.let { view ->
+                alignMarkerToScreenPoint(view, t2Params, config.t2X, config.t2Y)
+            }
         }
     }
 
@@ -385,14 +387,43 @@ class OverlayHudService : Service() {
         notificationManager.notify(1001, notification)
     }
 
+    /**
+     * Convert desired absolute screen coordinates to WindowManager coordinates.
+     * getLocationOnScreen includes any system-window inset/offset, unlike
+     * LayoutParams.x/y, so the marker center and dispatched tap share one space.
+     */
+    private fun alignMarkerToScreenPoint(
+        view: View,
+        params: WindowManager.LayoutParams,
+        screenCenterX: Int,
+        screenCenterY: Int
+    ) {
+        val metrics = realDisplayMetrics()
+        val halfWidth = (view.width.takeIf { it > 0 } ?: dpToPx(46)) / 2
+        val halfHeight = (view.height.takeIf { it > 0 } ?: dpToPx(46)) / 2
+        // Koordinat marker adalah piksel layar absolut; batas memakai layar penuh.
+        val targetX = screenCenterX.coerceIn(halfWidth, (metrics.widthPixels - halfWidth).coerceAtLeast(halfWidth))
+        val targetY = screenCenterY.coerceIn(halfHeight, (metrics.heightPixels - halfHeight).coerceAtLeast(halfHeight))
+        val location = IntArray(2)
+        view.getLocationOnScreen(location)
+        val actualCenterX = location[0] + halfWidth
+        val actualCenterY = location[1] + halfHeight
+        params.x += targetX - actualCenterX
+        params.y += targetY - actualCenterY
+        runCatching { windowManager.updateViewLayout(view, params) }
+    }
+
+    private fun markerScreenCenter(view: View): Pair<Int, Int> {
+        val location = IntArray(2)
+        view.getLocationOnScreen(location)
+        return (location[0] + view.width / 2) to (location[1] + view.height / 2)
+    }
+
     private fun saveCurrentMarkerCoordinates() {
-        val half = dpToPx(23)
-        val t1CenterX = t1Params.x + half
-        val t1CenterY = t1Params.y + half
         val current = prefsManager.loadConfig()
-        val t2CenterX = if (::t2Params.isInitialized) t2Params.x + half else current.t2X
-        val t2CenterY = if (::t2Params.isInitialized) t2Params.y + half else current.t2Y
-        prefsManager.updateCoordinates(t1CenterX, t1CenterY, t2CenterX, t2CenterY)
+        val t1Center = markerT1View?.let { markerScreenCenter(it) } ?: (current.t1X to current.t1Y)
+        val t2Center = markerT2View?.let { markerScreenCenter(it) } ?: (current.t2X to current.t2Y)
+        prefsManager.updateCoordinates(t1Center.first, t1Center.second, t2Center.first, t2Center.second)
     }
 
     private fun attachDragListener(
@@ -430,8 +461,9 @@ class OverlayHudService : Service() {
                             moved = true
                         }
                         if (!moved) return true
-                        val maxX = (resources.displayMetrics.widthPixels - rootToMove.width).coerceAtLeast(0)
-                        val maxY = (resources.displayMetrics.heightPixels - rootToMove.height).coerceAtLeast(0)
+                        val metrics = realDisplayMetrics()
+                        val maxX = (metrics.widthPixels - rootToMove.width).coerceAtLeast(0)
+                        val maxY = (metrics.heightPixels - rootToMove.height).coerceAtLeast(0)
                         params.x = (initialX + deltaX.toInt()).coerceIn(0, maxX)
                         params.y = (initialY + deltaY.toInt()).coerceIn(0, maxY)
                         runCatching { windowManager.updateViewLayout(rootToMove, params) }.onFailure { stopSelf() }
@@ -456,6 +488,13 @@ class OverlayHudService : Service() {
         markerT1View = null
         markerT2View = null
         miniButtonView = null
+    }
+
+    private fun realDisplayMetrics(): DisplayMetrics {
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.getRealMetrics(metrics)
+        return metrics
     }
 
     private fun dpToPx(dp: Int): Int =

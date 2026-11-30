@@ -47,7 +47,7 @@ class PrefsManager(context: Context) {
             clockOffsetMs = prefs.getLong("clockOffsetMs", 0L),
             t1CorrectionMs = prefs.getLong("t1CorrectionMs", -35L),
             t1ToT2DelayMs = prefs.getLong("t1ToT2DelayMs", 120L),
-            repeatIntervalMs = prefs.getLong("repeatIntervalMs", 180L),
+            repeatIntervalMs = prefs.getLong("repeatIntervalMs", 100L),
             gotchaMaxMinutes = prefs.getInt("gotchaMaxMinutes", 10),
             puzzleEnabled = prefs.getBoolean("puzzleEnabled", true),
             autoStopOnPayment = prefs.getBoolean("autoStopOnPayment", true),
