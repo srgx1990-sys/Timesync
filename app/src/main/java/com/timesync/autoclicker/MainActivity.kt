@@ -199,9 +199,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.tvRunModeInfo.text = if (binding.chipModeGotcha.isChecked) {
-            "Setelah rangkaian WAR selesai, Gotcha berjalan dengan ritme 180–320 ms dan Auto-Stop sesuai batas menit."
+            "Gotcha memakai interval klik yang sama dengan pengaturan Interval WAR (default 180 ms), dan Auto-Stop sesuai batas menit."
         } else {
-            "Mode WAR: Tembak tepat di jam target WIB dengan koreksi presisi."
+            "Mode WAR: Tembak tepat di jam target WIB. Interval klik dapat diatur dalam milidetik."
         }
     }
 
