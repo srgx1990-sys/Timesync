@@ -45,6 +45,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
     private var lastPuzzleAttemptMs: Long = 0L
     private var gotchaDeadlineElapsedMs: Long = 0L
     private var consecutiveFailedDispatches: Int = 0
+    private var completedTapCount: Int = 0
     @Volatile private var activeTargetPackage: String? = null
     @Volatile private var activeConfig: TimesyncConfig? = null
 
@@ -146,6 +147,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         isRunning = true
         puzzleAttempts = 0
         consecutiveFailedDispatches = 0
+        completedTapCount = 0
         val token = activeSessionToken
         currentStatusText = if (startGotchaAfterWar) "WAR TERJADWAL → GOTCHA AKTIF" else "START → ${config.targetTimeText}"
 
@@ -387,9 +389,24 @@ class TimesyncAccessibilityService : AccessibilityService() {
     private fun dispatchTap(x: Float, y: Float) {
         if (!guardBeforeGesture()) return
         val path = Path().apply { moveTo(x, y) }
-        val stroke = GestureDescription.StrokeDescription(path, 0L, 18L)
+        // Give Shopee Lite a more reliable tap duration and expose the actual
+        // Accessibility gesture result in the HUD instead of treating queue
+        // acceptance as proof that the tap reached the screen.
+        val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
-        recordGestureDispatch(dispatchGesture(gesture, null, null))
+        val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                if (isRunning) {
+                    completedTapCount++
+                    currentStatusText = "WAR • TAP T1 SELESAI #$completedTapCount"
+                }
+            }
+
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                if (isRunning) currentStatusText = "WAR • TAP T1 DIBATALKAN"
+            }
+        }, handler)
+        recordGestureDispatch(accepted)
     }
 
     private fun dispatchSwipePath(path: Path, durationMs: Long) {
