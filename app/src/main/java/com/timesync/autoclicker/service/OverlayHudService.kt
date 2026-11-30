@@ -42,6 +42,8 @@ class OverlayHudService : Service() {
     private lateinit var hudParams: WindowManager.LayoutParams
     private lateinit var t1Params: WindowManager.LayoutParams
     private lateinit var t2Params: WindowManager.LayoutParams
+    private var hudMinimized = false
+    private var lastObservedRunning = false
 
     private val handler = Handler(Looper.getMainLooper())
     private val clockTicker = object : Runnable {
@@ -49,15 +51,7 @@ class OverlayHudService : Service() {
             hudView?.findViewById<TextView>(R.id.tvHudClock)?.text = TimeSyncManager.formatWib()
             hudView?.findViewById<TextView>(R.id.tvHudStatus)?.text =
                 TimesyncAccessibilityService.currentStatusText
-            val running = TimesyncAccessibilityService.isRunning
-            hudView?.findViewById<Button>(R.id.btnHudStartStop)?.text =
-                if (running) "STOP" else "START"
-            // Match the reference behavior: once WAR starts, hide the target-time
-            // editor so the HUD only shows the live clock and STOP control.
-            hudView?.findViewById<Button>(R.id.btnHudTimeAdjust)?.visibility =
-                if (running) View.GONE else View.VISIBLE
-            hudView?.findViewById<android.widget.Switch>(R.id.switchHudGotcha)?.isEnabled =
-                !running
+            syncWarUiState()
             handler.postDelayed(this, 100L)
         }
     }
@@ -152,7 +146,7 @@ class OverlayHudService : Service() {
             val engine = TimesyncAccessibilityService.instance
             if (TimesyncAccessibilityService.isRunning) {
                 engine?.stopAutomation("STOP MANUAL (KILL-SWITCH)")
-                hudView?.findViewById<Button>(R.id.btnHudStartStop)?.text = "START"
+                syncWarUiState()
                 return@setOnClickListener
             }
             if (engine == null) {
@@ -176,6 +170,8 @@ class OverlayHudService : Service() {
             }
             engine.startWarSession(latestConfig.copy(runMode = RunMode.WAR),
                 startGotchaAfterWar = latestConfig.runMode == RunMode.GOTCHA)
+            // startWarSession validates synchronously; only accepted sessions lock markers.
+            syncWarUiState()
         }
 
         hudView!!.findViewById<Button>(R.id.btnHudClose).setOnClickListener {
@@ -211,7 +207,7 @@ class OverlayHudService : Service() {
         windowManager.addView(miniButtonView, miniButtonParams)
         miniButtonView?.visibility = View.GONE
 
-        // 2. Marker T1 (Selalu tampil)
+        // 2. Marker T1 (disembunyikan selama sesi WAR aktif)
         markerT1View = LayoutInflater.from(this).inflate(R.layout.overlay_marker, null).apply {
             findViewById<TextView>(R.id.tvMarkerLabel).text =
                 if (config.targetApp.singleTargetDefault) "T1*" else "T1"
@@ -232,7 +228,7 @@ class OverlayHudService : Service() {
         }
         windowManager.addView(markerT1View, t1Params)
 
-        // 3. Marker T2 (Tampil untuk mode multi-target Shopee / Tokopedia)
+        // 3. Marker T2 (disembunyikan selama sesi WAR aktif)
         if (!config.targetApp.singleTargetDefault) {
             markerT2View = LayoutInflater.from(this).inflate(R.layout.overlay_marker, null).apply {
                 setBackgroundResource(R.drawable.bg_marker_t2)
@@ -253,6 +249,53 @@ class OverlayHudService : Service() {
                 saveCurrentMarkerCoordinates()
             }
             windowManager.addView(markerT2View, t2Params)
+        }
+        syncWarUiState()
+    }
+
+    /**
+     * Marker coordinates are locked while WAR runs. When STOP is detected,
+     * restore the last persisted positions before making markers visible.
+     */
+    private fun syncWarUiState() {
+        val running = TimesyncAccessibilityService.isRunning
+        hudView?.findViewById<Button>(R.id.btnHudStartStop)?.text =
+            if (running) "STOP" else "START"
+        hudView?.findViewById<Button>(R.id.btnHudTimeAdjust)?.visibility =
+            if (running) View.GONE else View.VISIBLE
+        hudView?.findViewById<android.widget.Switch>(R.id.switchHudGotcha)?.isEnabled = !running
+
+        if (running) {
+            markerT1View?.visibility = View.GONE
+            markerT2View?.visibility = View.GONE
+        } else {
+            if (lastObservedRunning) restoreStoredMarkerCoordinates()
+            val visibility = if (hudMinimized) View.GONE else View.VISIBLE
+            markerT1View?.visibility = visibility
+            markerT2View?.visibility = visibility
+        }
+        lastObservedRunning = running
+    }
+
+    private fun restoreStoredMarkerCoordinates() {
+        if (!::t1Params.isInitialized) return
+        val config = prefsManager.loadConfig()
+        val half = dpToPx(23)
+        t1Params.x = (config.t1X - half).coerceIn(
+            0, (resources.displayMetrics.widthPixels - dpToPx(46)).coerceAtLeast(0)
+        )
+        t1Params.y = (config.t1Y - half).coerceIn(
+            0, (resources.displayMetrics.heightPixels - dpToPx(46)).coerceAtLeast(0)
+        )
+        markerT1View?.let { runCatching { windowManager.updateViewLayout(it, t1Params) } }
+        if (::t2Params.isInitialized) {
+            t2Params.x = (config.t2X - half).coerceIn(
+                0, (resources.displayMetrics.widthPixels - dpToPx(46)).coerceAtLeast(0)
+            )
+            t2Params.y = (config.t2Y - half).coerceIn(
+                0, (resources.displayMetrics.heightPixels - dpToPx(46)).coerceAtLeast(0)
+            )
+            markerT2View?.let { runCatching { windowManager.updateViewLayout(it, t2Params) } }
         }
     }
 
@@ -316,6 +359,7 @@ class OverlayHudService : Service() {
     }
 
     private fun hideHudAndMarkers() {
+        hudMinimized = true
         hudView?.visibility = View.GONE
         markerT1View?.visibility = View.GONE
         markerT2View?.visibility = View.GONE
@@ -324,10 +368,10 @@ class OverlayHudService : Service() {
     }
 
     private fun showHudAndMarkers() {
+        hudMinimized = false
         miniButtonView?.visibility = View.GONE
         hudView?.visibility = View.VISIBLE
-        markerT1View?.visibility = View.VISIBLE
-        markerT2View?.visibility = View.VISIBLE
+        syncWarUiState()
     }
 
     private fun currentStatusForNotification(message: String) {
