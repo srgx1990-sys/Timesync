@@ -196,6 +196,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         activeTargetPackage = config.targetApp.packageName
         activeConfig = config
         activeSessionToken = SystemClock.elapsedRealtime()
+        lastVerifiedTargetElapsedMs = activeSessionToken
         isRunning = true
         puzzleAttempts = 0
         consecutiveFailedDispatches = 0
