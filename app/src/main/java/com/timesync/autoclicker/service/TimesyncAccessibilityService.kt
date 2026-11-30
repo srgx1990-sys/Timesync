@@ -253,7 +253,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         val delayUntilTarget = (targetEpochMs - TimeSyncManager.currentWibEpochMs()).coerceAtLeast(0L)
         val targetElapsedMs = SystemClock.elapsedRealtime() + delayUntilTarget
         val endElapsedMs = targetElapsedMs + 6_000L
-        val intervalMs = config.repeatIntervalMs.coerceIn(80L, 2_000L)
+        val intervalMs = config.repeatIntervalMs.coerceIn(50L, 1_000L)
 
         // Jadwal berbasis elapsedRealtime agar tidak terpengaruh perubahan jam sistem
         // setelah NTP mengunci offset. Polling dipercepat mendekati waktu tembak.
