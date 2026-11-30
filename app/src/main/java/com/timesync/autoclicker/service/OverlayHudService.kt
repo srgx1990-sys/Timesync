@@ -411,6 +411,9 @@ class OverlayHudService : Service() {
             private val touchSlop = ViewConfiguration.get(this@OverlayHudService).scaledTouchSlop
 
             override fun onTouch(v: View?, event: MotionEvent): Boolean {
+                // Hard guard: even if a marker receives a stale/in-flight touch
+                // while WAR starts, it must never move or persist new coordinates.
+                if (TimesyncAccessibilityService.isRunning) return true
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
                         initialX = params.x
