@@ -401,6 +401,14 @@
                 </LinearLayout>
 
                 <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Kecepatan klik: interval antar siklus dalam ms. Default 180 ms; rentang 80–2000 ms. Mode T1+T2 otomatis menjaga jeda agar dua target tidak bertabrakan."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
+
+                <TextView
                     android:id="@+id/tvCoordinatesStatus"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
