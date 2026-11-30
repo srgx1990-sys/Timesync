@@ -109,7 +109,6 @@ class TimesyncAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: run {
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
                 eventPackage != null &&
-                eventPackage != packageName &&
                 eventPackage != activeTargetPackage
             ) {
                 stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
@@ -118,7 +117,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         }
         val foregroundPackage = root.packageName?.toString()
         if (foregroundPackage != activeTargetPackage) {
-            if (foregroundPackage != null && foregroundPackage != packageName) {
+            if (foregroundPackage != null) {
                 stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
             }
             return
@@ -386,7 +385,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         }
         val foregroundPackage = root.packageName?.toString()
         if (foregroundPackage != activeTargetPackage) {
-            if (foregroundPackage != null && foregroundPackage != packageName) {
+            if (foregroundPackage != null) {
                 stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
             }
             return false
@@ -509,7 +508,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         if (root != null) {
             val actual = root.packageName?.toString()
             if (actual != expected) {
-                if (actual != null && actual != packageName) {
+                if (actual != null) {
                     stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
                 }
                 return false
