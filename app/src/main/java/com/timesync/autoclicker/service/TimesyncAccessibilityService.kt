@@ -229,7 +229,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
                 // Gunakan interval yang dipilih pengguna secara konsisten pada WAR dan GOTCHA.
                 // Untuk T1+T2, satu siklus tidak boleh dimulai sebelum jeda T1->T2 selesai
                 // ditambah ruang aman agar gesture T2 sempat diproses Android.
-                val configuredInterval = config.repeatIntervalMs.coerceIn(80L, 2_000L)
+                val configuredInterval = config.repeatIntervalMs.coerceIn(50L, 1_000L)
                 val sequenceMinimum = if (config.targetApp.singleTargetDefault) 80L
                     else config.t1ToT2DelayMs.coerceAtLeast(30L) + 80L
                 val cycleInterval = maxOf(configuredInterval, sequenceMinimum)
@@ -304,7 +304,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
     private fun runWarClickLoop(config: TimesyncConfig, token: Long) {
         // Start the stale-UI window when execution begins, not while waiting for
         // a target time that may be minutes or hours in the future.
-        val configuredIntervalMs = config.repeatIntervalMs.coerceAtLeast(80L)
+        val configuredIntervalMs = config.repeatIntervalMs.coerceIn(50L, 1_000L)
         val intervalMs = if (config.targetApp.singleTargetDefault) configuredIntervalMs
             else maxOf(configuredIntervalMs, config.t1ToT2DelayMs.coerceAtLeast(30L) + 80L)
         val warLoop = object : Runnable {
