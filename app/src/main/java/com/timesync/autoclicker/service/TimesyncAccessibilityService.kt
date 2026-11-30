@@ -44,8 +44,6 @@ class TimesyncAccessibilityService : AccessibilityService() {
     private var puzzleAttempts: Int = 0
     private var lastPuzzleAttemptMs: Long = 0L
     private var gotchaDeadlineElapsedMs: Long = 0L
-    private var confirmTapElapsedMs: Long = 0L
-    private var t2PopupRetryUsed: Boolean = false
     private var consecutiveFailedDispatches: Int = 0
     @Volatile private var activeTargetPackage: String? = null
     @Volatile private var activeConfig: TimesyncConfig? = null
@@ -120,18 +118,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Close the price-change popup with one T2 retry only after its text is
-        // actually present in the accessibility tree. This is independent of Puzzle.
-        if (isShopeeWarFlow(config) && !t2PopupRetryUsed && confirmTapElapsedMs > 0L &&
-            SystemClock.elapsedRealtime() - confirmTapElapsedMs <= 3_000L &&
-            detectPriceChangedPopup(root)
-        ) {
-            // T2 hanya dipakai sekali bila popup harga benar-benar muncul setelah Konfirmasi.
-            t2PopupRetryUsed = true
-            currentStatusText = "POPUP HARGA TERDETEKSI • T2 SEKALI"
-            dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat())
-            return
-        }
+
 
 
     }
@@ -158,8 +145,6 @@ class TimesyncAccessibilityService : AccessibilityService() {
         activeSessionToken = SystemClock.elapsedRealtime()
         isRunning = true
         puzzleAttempts = 0
-        t2PopupRetryUsed = false
-        confirmTapElapsedMs = 0L
         consecutiveFailedDispatches = 0
         val token = activeSessionToken
         currentStatusText = if (startGotchaAfterWar) "WAR TERJADWAL → GOTCHA AKTIF" else "START → ${config.targetTimeText}"
@@ -197,8 +182,6 @@ class TimesyncAccessibilityService : AccessibilityService() {
         activeSessionToken = SystemClock.elapsedRealtime()
         isRunning = true
         puzzleAttempts = 0
-        t2PopupRetryUsed = false
-        lastT2TapElapsedMs = 0L
         consecutiveFailedDispatches = 0
         val token = activeSessionToken
         val maxDurationMs = config.gotchaMaxMinutes.coerceIn(1, 60) * 60_000L
@@ -228,14 +211,10 @@ class TimesyncAccessibilityService : AccessibilityService() {
         handler.post(gotchaLoop)
     }
 
-    private fun isShopeeWarFlow(config: TimesyncConfig): Boolean =
-        config.targetApp.name == "SHOPEE"
-
     /**
-     * Referensi video Shopee: pada waktu target, tekan tombol "Konfirmasi"
-     * di halaman Opsi Pengiriman satu kali. Tidak ada rentetan klik T2.
-     * T2 hanya boleh berjalan sekali bila popup perubahan harga benar-benar
-     * terdeteksi setelah Konfirmasi.
+     * Mode 1-target (Shopee Lite): pada detik 00 tekan T1 sebagai refresh,
+     * lalu spam T1 pada tombol/koordinat yang sama sesuai repeatIntervalMs
+     * sampai akhir detik 05. Tidak ada deteksi popup dan tidak ada T2.
      */
     private fun scheduleShopeeWarWindow(
         config: TimesyncConfig,
@@ -244,126 +223,33 @@ class TimesyncAccessibilityService : AccessibilityService() {
         startGotchaAfterWar: Boolean
     ) {
         val delayUntilTarget = (targetEpochMs - TimeSyncManager.currentWibEpochMs()).coerceAtLeast(0L)
+        val intervalMs = config.repeatIntervalMs.coerceAtLeast(80L)
+        val endElapsedMs = SystemClock.elapsedRealtime() + delayUntilTarget + 6_000L
+
         handler.postDelayed({
             if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return@postDelayed
-            currentStatusText = "WAR • MENUNGGU KONFIRMASI PENGIRIMAN"
-            attemptShopeeConfirm(config, token, attemptsRemaining = 10)
-        }, delayUntilTarget)
-    }
-
-    private fun attemptShopeeConfirm(config: TimesyncConfig, token: Long, attemptsRemaining: Int) {
-        if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return
-        val root = rootInActiveWindow ?: run {
-            stopAutomation("AUTO-STOP: HALAMAN SHOPEE TIDAK TERSEDIA")
-            return
-        }
-        if (detectPaymentScreen(root)) {
-            stopAutomation("AUTO-STOP: HALAMAN PEMBAYARAN")
-            return
-        }
-        val pageText = collectVisibleText(root).lowercase()
-        val shippingPage = pageText.contains("opsi pengiriman") ||
-            pageText.contains("pilih jasa kirim") ||
-            pageText.contains("pilih pengiriman")
-        val clicked = shippingPage && clickVisibleText(root, "konfirmasi")
-        if (clicked) {
-            confirmTapElapsedMs = SystemClock.elapsedRealtime()
-            currentStatusText = "KONFIRMASI PENGIRIMAN DIKLIK • MENUNGGU CHECKOUT"
-            // Beri waktu singkat untuk mendeteksi popup harga yang benar-benar muncul.
-            handler.postDelayed({
-                if (!isRunning || token != activeSessionToken) return@postDelayed
-                if (startGotchaAfterWar) {
-                    currentStatusText = "KONFIRMASI SELESAI • GOTCHA DIMULAI"
-                    startGotchaSession(config.copy(runMode = com.timesync.autoclicker.model.RunMode.GOTCHA))
-                } else {
-                    stopAutomation("WAR SELESAI • KONFIRMASI DIKLIK")
-                }
-            }, 3_200L)
-            return
-        }
-        if (attemptsRemaining > 0) {
-            handler.postDelayed({
-                attemptShopeeConfirm(config, token, attemptsRemaining - 1)
-            }, 100L)
-        } else {
-            stopAutomation("AUTO-STOP: TOMBOL KONFIRMASI TIDAK DITEMUKAN DI OPSI PENGIRIMAN")
-        }
-    }
-
-    private fun collectVisibleText(root: AccessibilityNodeInfo): String {
-        val result = StringBuilder()
-        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
-            if (node == null || depth > 16) return
-            node.text?.toString()?.let { result.append(' ').append(it) }
-            node.contentDescription?.toString()?.let { result.append(' ').append(it) }
-            for (i in 0 until node.childCount) {
-                val child = node.getChild(i) ?: continue
-                try { walk(child, depth + 1) } finally { child.recycle() }
-            }
-        }
-        walk(root, 0)
-        return result.toString()
-    }
-
-    private fun clickVisibleText(root: AccessibilityNodeInfo, target: String): Boolean {
-        fun walk(node: AccessibilityNodeInfo?, depth: Int): Boolean {
-            if (node == null || depth > 16) return false
-            val label = ((node.text?.toString() ?: "") + " " +
-                (node.contentDescription?.toString() ?: "")).trim().lowercase()
-            if (label == target || label.contains(target)) {
-                if (node.isEnabled && node.isVisibleToUser) {
-                    if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
-                    var parent = node.parent
-                    var level = 0
-                    while (parent != null && level < 4) {
-                        val clicked = parent.isEnabled && parent.isVisibleToUser &&
-                            parent.isClickable && parent.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                        val next = parent.parent
-                        parent.recycle()
-                        if (clicked) {
-                            next?.recycle()
-                            return true
+            currentStatusText = "WAR • T1 REFRESH / SPAM 00–05"
+            val repeatT1 = object : Runnable {
+                override fun run() {
+                    if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return
+                    val now = SystemClock.elapsedRealtime()
+                    if (now >= endElapsedMs) {
+                        if (startGotchaAfterWar) {
+                            currentStatusText = "WAR SELESAI • MEMULAI GOTCHA"
+                            startGotchaSession(config.copy(runMode = com.timesync.autoclicker.model.RunMode.GOTCHA))
+                        } else {
+                            stopAutomation("WAR SELESAI • T1 SPAM 00–05")
                         }
-                        parent = next
-                        level++
+                        return
                     }
+                    // Semua tap diarahkan ke T1 yang sama; tidak ada klik T2.
+                    dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat())
+                    handler.postDelayed(this, intervalMs)
                 }
             }
-            for (i in 0 until node.childCount) {
-                val child = node.getChild(i) ?: continue
-                try {
-                    if (walk(child, depth + 1)) return true
-                } finally {
-                    child.recycle()
-                }
-            }
-            return false
-        }
-        return walk(root, 0)
-    }
-
-    private fun detectPriceChangedPopup(root: AccessibilityNodeInfo?): Boolean {
-        if (root == null) return false
-        var found = false
-        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
-            if (node == null || depth > 14 || found) return
-            val value = ((node.text?.toString() ?: "") + " " +
-                (node.contentDescription?.toString() ?: "")).lowercase()
-            if (priceChangedKeywords.any { value.contains(it) }) {
-                found = true
-                return
-            }
-            for (i in 0 until node.childCount) {
-                val child = node.getChild(i) ?: continue
-                try {
-                    walk(child, depth + 1)
-                } finally {
-                    child.recycle()
-                }
-            }
-        }
-        walk(root, 0)
-        return found
+            // Klik pertama tepat pada awal detik target (detik 00).
+            repeatT1.run()
+        }, delayUntilTarget)
     }
 
     private fun runWarClickLoop(config: TimesyncConfig, token: Long) {
