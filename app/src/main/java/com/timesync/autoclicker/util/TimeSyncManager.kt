@@ -12,14 +12,15 @@ import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.abs
 
-/** Shared WIB clock. Time.is is the manual comparison reference; BMKG NTP is the app sync transport. */
+/** Shared WIB clock. Time.is is the manual comparison reference; independent BMKG, Cloudflare, and NIST NTP sources are cross-checked before WAR. */
 object TimeSyncManager {
     const val COMPARISON_REFERENCE_URL = "https://time.is/id/Indonesia"
-    private val ntpHosts = listOf("ntp.bmkg.go.id", "time.bmkg.go.id", "jam.bmkg.go.id")
+    private val ntpHosts = listOf("ntp.bmkg.go.id", "time.cloudflare.com", "time.nist.gov")
     private const val NTP_PORT = 123
     private const val PACKET_SIZE = 48
     private const val NTP_EPOCH_OFFSET_SECONDS = 2_208_988_800L
     private const val MAX_ACCEPTED_RTT_MS = 2_000L
+    private const val MAX_OFFSET_SPREAD_MS = 100L
     private const val MAX_SYNC_AGE_MS = 15L * 60L * 1_000L
     private val wibZone = TimeZone.getTimeZone("Asia/Jakarta")
 
@@ -91,33 +92,38 @@ object TimeSyncManager {
 
     suspend fun syncWithBmkgNtp(): Result<Long> = withContext(Dispatchers.IO) {
         runCatching {
-            // BMKG documents these names as its NTP service addresses; they are not
-            // guaranteed to be independent clocks or independently reachable networks.
-            // Probe all names once, then retry a responding host to obtain repeat samples.
+            // Query three independent providers. Retries improve resilience but do not
+            // count as independent votes: quorum is based on distinct provider hosts.
             val probes = ntpHosts.map { queryNtp(it) }.toMutableList()
-            val respondingHosts = probes.filter { probe ->
-                probe.sample?.roundTripMs in 0L..MAX_ACCEPTED_RTT_MS
-            }.map { it.host }.distinct()
-            repeat(2) { retryIndex ->
-                val validCount = probes.count { probe ->
-                    probe.sample?.roundTripMs in 0L..MAX_ACCEPTED_RTT_MS
-                }
-                if (validCount < 3 && respondingHosts.isNotEmpty()) {
-                    probes += queryNtp(respondingHosts[retryIndex % respondingHosts.size])
-                }
+            val respondingHosts = probes.filter { it.sample != null }.map { it.host }.distinct()
+            respondingHosts.forEach { host -> probes += queryNtp(host) }
+
+            val validProbes = probes.filter {
+                it.sample?.roundTripMs in 0L..MAX_ACCEPTED_RTT_MS
             }
-            val samples = probes.mapNotNull { it.sample }
-                .filter { it.roundTripMs in 0L..MAX_ACCEPTED_RTT_MS }
-            if (samples.size < 2) {
+            val independentHosts = validProbes.map { it.host }.distinct()
+            if (independentHosts.size < 2) {
                 val details = probes.filter { it.sample == null }
                     .joinToString("; ") { "${it.host}: ${it.error ?: "tidak merespons"}" }
                 throw IllegalStateException(
-                    "Hanya ${samples.size}/3 sampel NTP BMKG yang valid. ${details.ifBlank { "Respons terlalu lambat atau tidak konsisten." }}"
+                    "Quorum waktu gagal: hanya ${independentHosts.size}/3 sumber independen valid. " +
+                        details.ifBlank { "Perlu minimal 2 sumber waktu yang berbeda." }
                 )
             }
-            val offsets = samples.map { it.offsetMs }.sorted()
-            if ((offsets.last() - offsets.first()) > 500L) {
-                throw IllegalStateException("Hasil server NTP BMKG belum konsisten (rentang offset > 500 ms). Coba sinkronisasi ulang.")
+
+            // Median within each provider, then median across providers prevents
+            // retries from one fast server dominating the consensus.
+            val offsets = validProbes.groupBy { it.host }.mapValues { (_, providerSamples) ->
+                val values = providerSamples.mapNotNull { it.sample?.offsetMs }.sorted()
+                if (values.size % 2 == 0) {
+                    (values[values.size / 2 - 1] + values[values.size / 2]) / 2L
+                } else values[values.size / 2]
+            }.values.sorted()
+            if ((offsets.last() - offsets.first()) > MAX_OFFSET_SPREAD_MS) {
+                throw IllegalStateException(
+                    "Sumber waktu berbeda ${offsets.last() - offsets.first()} ms (batas ${MAX_OFFSET_SPREAD_MS} ms). " +
+                        "Sinkronisasi ditolak agar jadwal WAR tidak berisiko."
+                )
             }
             val median = if (offsets.size % 2 == 0) {
                 (offsets[offsets.size / 2 - 1] + offsets[offsets.size / 2]) / 2L
@@ -126,7 +132,7 @@ object TimeSyncManager {
                 throw IllegalStateException("Selisih jam perangkat terlalu besar (${median} ms). Periksa jam sistem perangkat.")
             }
             lockedOffsetMs = median
-            lastRoundTripMs = samples.minOf { it.roundTripMs }
+            lastRoundTripMs = validProbes.mapNotNull { it.sample?.roundTripMs }.minOrNull() ?: -1L
             baseElapsedRealtimeMs = SystemClock.elapsedRealtime()
             baseServerEpochMs = System.currentTimeMillis() + median
             lastSuccessfulSyncElapsedMs = SystemClock.elapsedRealtime()
@@ -148,8 +154,13 @@ object TimeSyncManager {
                 writeTimestamp(request, 40, t1Wall)
                 socket.send(DatagramPacket(request, request.size, address, NTP_PORT))
                 val response = ByteArray(PACKET_SIZE)
-                socket.receive(DatagramPacket(response, response.size))
+                val responsePacket = DatagramPacket(response, response.size)
+                socket.receive(responsePacket)
+                require(responsePacket.length >= PACKET_SIZE) { "Paket NTP terlalu pendek dari $host" }
                 val rtt = (SystemClock.elapsedRealtime() - t1Mono).coerceAtLeast(0L)
+                require((0 until 8).all { response[24 + it] == request[40 + it] }) {
+                    "Originate timestamp NTP tidak cocok dari $host"
+                }
                 // Derive receive wall time from monotonic RTT to avoid wall-clock jumps.
                 val t4Wall = t1Wall + rtt
                 val mode = response[0].toInt() and 0x7
