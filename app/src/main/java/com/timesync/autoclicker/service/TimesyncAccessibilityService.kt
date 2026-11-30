@@ -476,14 +476,22 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
     private fun performClickUpwards(node: AccessibilityNodeInfo?): Boolean {
         var current = node
+        var ownsCurrent = false
         var depth = 0
         while (current != null && depth < 6) {
             if (current.isClickable && current.isEnabled &&
                 current.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            ) return true
-            current = current.parent
+            ) {
+                if (ownsCurrent) current.recycle()
+                return true
+            }
+            val parent = current.parent
+            if (ownsCurrent) current.recycle()
+            current = parent
+            ownsCurrent = true
             depth++
         }
+        if (ownsCurrent) current?.recycle()
         return false
     }
 
