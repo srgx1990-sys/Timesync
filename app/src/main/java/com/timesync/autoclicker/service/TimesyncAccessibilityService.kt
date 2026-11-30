@@ -149,7 +149,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         val token = activeSessionToken
         currentStatusText = if (startGotchaAfterWar) "WAR TERJADWAL → GOTCHA AKTIF" else "START → ${config.targetTimeText}"
 
-        if (isShopeeWarFlow(config)) {
+        if (config.targetApp.singleTargetDefault) {
             scheduleShopeeWarWindow(config, token, targetEpochMs, startGotchaAfterWar)
         } else {
             val scheduler = object : Runnable {
