@@ -325,6 +325,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
                 return
             }
             lastVerifiedTargetElapsedMs = SystemClock.elapsedRealtime()
+            scheduledRootRetryDeadline.remove(token)
             onVerified()
             return
         }
@@ -591,6 +592,8 @@ class TimesyncAccessibilityService : AccessibilityService() {
         activeSessionToken = -1L
         handler.removeCallbacksAndMessages(null)
         pendingTapQueue.clear()
+        scheduledRootRetryDeadline.clear()
+        tapGestureInFlight = false
         currentStatusText = reason
     }
 
