@@ -12,6 +12,8 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.view.accessibility.AccessibilityEvent
+import android.util.DisplayMetrics
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import com.timesync.autoclicker.engine.PuzzleSolverEngine
 import com.timesync.autoclicker.model.TimesyncConfig
@@ -504,11 +506,15 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
         val (x, y) = pendingTapQueue.removeFirst()
         val sessionToken = activeSessionToken
-        val width = resources.displayMetrics.widthPixels.toFloat()
-        val height = resources.displayMetrics.heightPixels.toFloat()
-        val safeMargin = (10f * resources.displayMetrics.density).coerceAtMost(24f)
-        val tapX = x.coerceIn(safeMargin, (width - safeMargin).coerceAtLeast(safeMargin + 1f))
-        val tapY = y.coerceIn(safeMargin, (height - safeMargin).coerceAtLeast(safeMargin + 1f))
+        // Koordinat T1/T2 berasal dari pusat marker pada layar absolut.
+        // Pakai ukuran layar penuh agar posisi dekat status/navigation bar tidak
+        // bergeser akibat displayMetrics aplikasi yang terpotong inset sistem.
+        val displayMetrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(Context.WINDOW_SERVICE) as WindowManager)
+            .defaultDisplay.getRealMetrics(displayMetrics)
+        val tapX = x.coerceIn(0f, (displayMetrics.widthPixels - 1).coerceAtLeast(0).toFloat())
+        val tapY = y.coerceIn(0f, (displayMetrics.heightPixels - 1).coerceAtLeast(0).toFloat())
         val path = Path().apply { moveTo(tapX, tapY) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
