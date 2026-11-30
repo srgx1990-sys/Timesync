@@ -17,6 +17,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.ViewConfiguration
+import android.util.DisplayMetrics
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
@@ -397,21 +398,25 @@ class OverlayHudService : Service() {
         screenCenterX: Int,
         screenCenterY: Int
     ) {
+        val metrics = realDisplayMetrics()
+        val halfWidth = (view.width.takeIf { it > 0 } ?: dpToPx(46)) / 2
+        val halfHeight = (view.height.takeIf { it > 0 } ?: dpToPx(46)) / 2
+        // Koordinat marker adalah piksel layar absolut; batas memakai layar penuh.
+        val targetX = screenCenterX.coerceIn(halfWidth, (metrics.widthPixels - halfWidth).coerceAtLeast(halfWidth))
+        val targetY = screenCenterY.coerceIn(halfHeight, (metrics.heightPixels - halfHeight).coerceAtLeast(halfHeight))
         val location = IntArray(2)
         view.getLocationOnScreen(location)
-        val markerHalf = dpToPx(23)
-        val actualCenterX = location[0] + markerHalf
-        val actualCenterY = location[1] + markerHalf
-        params.x += screenCenterX - actualCenterX
-        params.y += screenCenterY - actualCenterY
+        val actualCenterX = location[0] + halfWidth
+        val actualCenterY = location[1] + halfHeight
+        params.x += targetX - actualCenterX
+        params.y += targetY - actualCenterY
         runCatching { windowManager.updateViewLayout(view, params) }
     }
 
     private fun markerScreenCenter(view: View): Pair<Int, Int> {
         val location = IntArray(2)
         view.getLocationOnScreen(location)
-        val markerHalf = dpToPx(23)
-        return (location[0] + markerHalf) to (location[1] + markerHalf)
+        return (location[0] + view.width / 2) to (location[1] + view.height / 2)
     }
 
     private fun saveCurrentMarkerCoordinates() {
@@ -456,8 +461,9 @@ class OverlayHudService : Service() {
                             moved = true
                         }
                         if (!moved) return true
-                        val maxX = (resources.displayMetrics.widthPixels - rootToMove.width).coerceAtLeast(0)
-                        val maxY = (resources.displayMetrics.heightPixels - rootToMove.height).coerceAtLeast(0)
+                        val metrics = realDisplayMetrics()
+                        val maxX = (metrics.widthPixels - rootToMove.width).coerceAtLeast(0)
+                        val maxY = (metrics.heightPixels - rootToMove.height).coerceAtLeast(0)
                         params.x = (initialX + deltaX.toInt()).coerceIn(0, maxX)
                         params.y = (initialY + deltaY.toInt()).coerceIn(0, maxY)
                         runCatching { windowManager.updateViewLayout(rootToMove, params) }.onFailure { stopSelf() }
@@ -482,6 +488,13 @@ class OverlayHudService : Service() {
         markerT1View = null
         markerT2View = null
         miniButtonView = null
+    }
+
+    private fun realDisplayMetrics(): DisplayMetrics {
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.getRealMetrics(metrics)
+        return metrics
     }
 
     private fun dpToPx(dp: Int): Int =
