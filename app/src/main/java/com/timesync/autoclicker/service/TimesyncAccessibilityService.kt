@@ -293,7 +293,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
                                 currentStatusText = "WAR SELESAI • MEMULAI GOTCHA"
                                 startGotchaSession(config.copy(runMode = com.timesync.autoclicker.model.RunMode.GOTCHA))
                             } else {
-                                stopAutomation("WAR SELESAI • T1 SPAM 00–05")
+                                stopAutomation("WAR SELESAI • $completedTapCount GESTUR SELESAI (TARGET BELUM TERVERIFIKASI)")
                             }
                             return
                         }
@@ -521,7 +521,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
                     if (isRunning) {
                         if (sessionToken == activeSessionToken) {
                             completedTapCount++
-                            currentStatusText = "WAR • TAP SELESAI #$completedTapCount"
+                            currentStatusText = "WAR • GESTUR SELESAI #$completedTapCount"
                         }
                         dispatchNextQueuedTap()
                     }
@@ -531,7 +531,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
                     tapGestureInFlight = false
                     if (isRunning) {
                         if (sessionToken == activeSessionToken) {
-                            currentStatusText = "WAR • TAP DIBATALKAN"
+                            currentStatusText = "WAR • GESTUR DIBATALKAN"
                         }
                         recordGestureDispatch(false)
                         dispatchNextQueuedTap()
