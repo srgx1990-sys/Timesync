@@ -230,13 +230,14 @@ class TimesyncAccessibilityService : AccessibilityService() {
                 executeTargetSequence(config, token)
                 cycleCount++
 
-                // Ritme santai 180-320 ms + micro-pause berkala setiap 8 siklus
-                val randomInterval = Random.nextLong(180L, 321L)
-                val sequenceMinimum = if (config.targetApp.singleTargetDefault) 0L
+                // Gunakan interval yang dipilih pengguna secara konsisten pada WAR dan GOTCHA.
+                // Untuk T1+T2, satu siklus tidak boleh dimulai sebelum jeda T1->T2 selesai
+                // ditambah ruang aman agar gesture T2 sempat diproses Android.
+                val configuredInterval = config.repeatIntervalMs.coerceIn(80L, 2_000L)
+                val sequenceMinimum = if (config.targetApp.singleTargetDefault) 80L
                     else config.t1ToT2DelayMs.coerceAtLeast(30L) + 80L
-                val baseInterval = maxOf(randomInterval, sequenceMinimum)
-                val microPause = if (cycleCount % 8 == 0) Random.nextLong(220L, 420L) else 0L
-                handler.postDelayed(this, baseInterval + microPause)
+                val cycleInterval = maxOf(configuredInterval, sequenceMinimum)
+                handler.postDelayed(this, cycleInterval)
             }
         }
         handler.post(gotchaLoop)
