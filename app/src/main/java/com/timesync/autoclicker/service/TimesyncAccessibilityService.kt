@@ -42,6 +42,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var activeSessionToken: Long = 0L
+    private var sessionSequence: Long = 0L
     private var puzzleAttempts: Int = 0
     private var lastPuzzleAttemptMs: Long = 0L
     private var gotchaDeadlineElapsedMs: Long = 0L
@@ -161,8 +162,8 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
         activeTargetPackage = config.targetApp.packageName
         activeConfig = config
-        activeSessionToken = SystemClock.elapsedRealtime()
-        lastVerifiedTargetElapsedMs = activeSessionToken
+        activeSessionToken = ++sessionSequence
+        lastVerifiedTargetElapsedMs = SystemClock.elapsedRealtime()
         isRunning = true
         puzzleAttempts = 0
         consecutiveFailedDispatches = 0
