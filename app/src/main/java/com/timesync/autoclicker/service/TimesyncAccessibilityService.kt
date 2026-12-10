@@ -200,9 +200,8 @@ class TimesyncAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Mode 1-target (Shopee Lite): pada detik 00 tekan T1 sebagai refresh,
-     * lalu spam T1 pada tombol/koordinat yang sama sesuai repeatIntervalMs
-     * sampai akhir detik 05. Tidak ada deteksi popup dan tidak ada T2.
+     * Mode 1-target: T1 hanya dikirim satu kali pada jadwal. Tidak ada
+     * pengulangan T1 karena T1 adalah pemicu awal, bukan target spam.
      */
     private fun scheduleShopeeWarWindow(
         config: TimesyncConfig,
@@ -210,30 +209,14 @@ class TimesyncAccessibilityService : AccessibilityService() {
         targetEpochMs: Long,
     ) {
         val delayUntilTarget = (targetEpochMs - TimeSyncManager.currentWibEpochMs()).coerceAtLeast(0L)
-        val intervalMs = config.repeatIntervalMs.coerceAtLeast(80L)
-        val endElapsedMs = SystemClock.elapsedRealtime() + delayUntilTarget + 6_000L
-
         handler.postDelayed({
             if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return@postDelayed
-            currentStatusText = "WAR • T1 REFRESH / SPAM 00–05"
-            val repeatT1 = object : Runnable {
-                override fun run() {
-                    if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return
-                    val now = SystemClock.elapsedRealtime()
-                    if (now >= endElapsedMs) {
-                        stopAutomation("WAR SELESAI • T1 SPAM 00–05")
-                        return
-                    }
-                    // Satu gesture diselesaikan sebelum siklus berikutnya dimulai.
-                    dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat(), "T1") {
-                        if (!isRunning || token != activeSessionToken) return@dispatchTap
-                        val remaining = (intervalMs - 60L).coerceAtLeast(0L)
-                        handler.postDelayed(this, remaining)
-                    }
+            currentStatusText = "WAR • T1 FIRST TAP"
+            dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat(), "T1") {
+                if (isRunning && token == activeSessionToken) {
+                    stopAutomation("WAR SELESAI • T1 SATU KALI")
                 }
             }
-            // Klik pertama tepat pada awal detik target (detik 00).
-            repeatT1.run()
         }, delayUntilTarget)
     }
 
@@ -301,45 +284,44 @@ class TimesyncAccessibilityService : AccessibilityService() {
         loop.run()
     }
 
+    /**
+     * WAR sends T1 once at the scheduled instant. For multi-target apps,
+     * T2 starts after the configured delay and is the only repeating target.
+     */
     private fun runWarClickLoop(config: TimesyncConfig, token: Long) {
-        // Start the stale-UI window when execution begins, not while waiting for
-        // a target time that may be minutes or hours in the future.
-        val intervalMs = config.repeatIntervalMs.coerceAtLeast(80L)
-        val warLoop = object : Runnable {
+        if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return
+        val plan = WarTapPlan.forTarget(config.targetApp.singleTargetDefault)
+        currentStatusText = "WAR • ${plan.initialMarker} FIRST TAP"
+        dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat(), plan.initialMarker) {
+            if (!isRunning || token != activeSessionToken) return@dispatchTap
+            val followUp = plan.followUpMarker
+            if (followUp == null) {
+                stopAutomation("WAR SELESAI • T1 SATU KALI")
+                return@dispatchTap
+            }
+            currentStatusText = "WAR • T1 SELESAI, MENUNGGU T2"
+            handler.postDelayed({
+                if (!isRunning || token != activeSessionToken) return@postDelayed
+                repeatWarFollowUp(config, token, followUp)
+            }, WarTapPlan.normalizedT1ToT2Delay(config.t1ToT2DelayMs))
+        }
+    }
+
+    /** T2-only continuation; each next tap waits for the previous gesture callback. */
+    private fun repeatWarFollowUp(config: TimesyncConfig, token: Long, marker: String) {
+        val intervalMs = WarTapPlan.normalizedRepeatInterval(config.repeatIntervalMs)
+        val loop = object : Runnable {
             override fun run() {
-                if (!isRunning || token != activeSessionToken) return
-                if (!isTargetStillForeground()) return
+                if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return
                 val cycleStartedAt = SystemClock.elapsedRealtime()
-                executeTargetSequence(config, token) {
-                    if (!isRunning || token != activeSessionToken) return@executeTargetSequence
+                dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat(), marker) {
+                    if (!isRunning || token != activeSessionToken) return@dispatchTap
                     val remaining = intervalMs - (SystemClock.elapsedRealtime() - cycleStartedAt)
                     handler.postDelayed(this, remaining.coerceAtLeast(0L))
                 }
             }
         }
-        handler.post(warLoop)
-    }
-
-    private fun executeTargetSequence(
-        config: TimesyncConfig,
-        token: Long,
-        onComplete: () -> Unit
-    ) {
-        if (!isRunning || token != activeSessionToken) return
-        // T1 harus selesai sebelum jeda T1→T2 dihitung.
-        dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat(), "T1") {
-            if (!isRunning || token != activeSessionToken) return@dispatchTap
-            if (config.targetApp.singleTargetDefault) {
-                onComplete()
-            } else {
-                handler.postDelayed({
-                    if (!isRunning || token != activeSessionToken) return@postDelayed
-                    dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat(), "T2") {
-                        if (isRunning && token == activeSessionToken) onComplete()
-                    }
-                }, config.t1ToT2DelayMs.coerceAtLeast(30L))
-            }
-        }
+        loop.run()
     }
 
     private fun handlePuzzleMonitoring(root: AccessibilityNodeInfo) {
