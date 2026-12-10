@@ -15,6 +15,6 @@ internal data class WarTapPlan(
 
         fun normalizedT1ToT2Delay(delayMs: Long): Long = delayMs.coerceAtLeast(30L)
 
-        fun normalizedRepeatInterval(intervalMs: Long): Long = intervalMs.coerceAtLeast(80L)
+        fun normalizedRepeatInterval(intervalMs: Long): Long = intervalMs.coerceIn(50L, 1_000L)
     }
 }
