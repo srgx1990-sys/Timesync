@@ -48,7 +48,6 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var activeSessionToken: Long = 0L
-    private var puzzleAttempts: Int = 0
     private var lastPuzzleAttemptMs: Long = 0L
     private enum class Operation { IDLE, WAR, TEST, SPAM }
     @Volatile private var activeOperation: Operation = Operation.IDLE
@@ -85,11 +84,6 @@ class TimesyncAccessibilityService : AccessibilityService() {
         "metode pembayaran",
         "rincian pembayaran",
         "payment method"
-    )
-
-    private val priceChangedKeywords = listOf(
-        "harga berubah", "harga telah berubah", "perubahan harga",
-        "harga produk berubah", "price changed", "price has changed"
     )
 
     override fun onServiceConnected() {
@@ -135,6 +129,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
         // Payment page is a hard stop for automation sessions, never for universal TEST.
         if (activeOperation != Operation.TEST &&
+            config.autoStopOnPayment &&
             isShopeePackage(foregroundPackage) && detectPaymentScreen(root)
         ) {
             triggerVibration(shortPulse = true)
@@ -169,7 +164,6 @@ class TimesyncAccessibilityService : AccessibilityService() {
         activeSessionToken = SystemClock.elapsedRealtime()
         isRunning = true
         activeOperation = Operation.WAR
-        puzzleAttempts = 0
         consecutiveFailedDispatches = 0
         completedTapCount = 0
         val token = activeSessionToken
@@ -355,14 +349,13 @@ class TimesyncAccessibilityService : AccessibilityService() {
         if (!scan.detected) return
 
         lastPuzzleAttemptMs = now
-        puzzleAttempts++
         // STOP TOTAL: remove semua runnable dan aksi tertunda; CAPTCHA diselesaikan manual.
         triggerVibration(shortPulse = false)
         stopAutomation("PUZZLE SHOPEE TERDETEKSI - STOP TOTAL")
     }
 
     private fun isShopeePackage(packageName: String?): Boolean =
-        packageName == "com.shopee.id"
+        packageName == "com.shopee.id" || packageName == "com.shopee.lite.id"
 
     private fun detectPaymentScreen(root: AccessibilityNodeInfo?): Boolean {
         if (root == null) return false
@@ -435,6 +428,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
             return false
         }
         if (activeOperation != Operation.TEST &&
+            config.autoStopOnPayment &&
             isShopeePackage(foregroundPackage) && detectPaymentScreen(root)
         ) {
             triggerVibration(shortPulse = true)
