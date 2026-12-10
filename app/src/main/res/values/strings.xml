@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Timesync</string>
+    <string name="accessibility_service_label">Timesync Automation Engine</string>
+    <string name="accessibility_service_description">Menjalankan gestur klik presisi WIB, Mode Gotcha!, dan pemindaian Mode Puzzle Shopee secara lokal.</string>
+</resources>

@@ -34,7 +34,8 @@ fun TimesyncSettingsScreen(
     syncInfo: String,
     onSync: () -> Unit,
     onOverlayPermission: () -> Unit,
-    onShowClock: () -> Unit
+    onShowClock: () -> Unit,
+    onOpenEngineSettings: () -> Unit
 ) {
     MaterialTheme(colorScheme = darkColorScheme(
         primary = NeonCyan,
@@ -65,9 +66,9 @@ fun TimesyncSettingsScreen(
 
                 Card(colors = CardDefaults.cardColors(containerColor = PanelNavy), shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("FLOATING CLOCK", color = NeonCyan, fontWeight = FontWeight.Bold)
+                        Text("AUTOMATION HUD", color = NeonCyan, fontWeight = FontWeight.Bold)
                         Text(
-                            "Tampilkan jam WIB dan status sinkronisasi di atas aplikasi lain. Tidak menjalankan tap otomatis.",
+                            "Buka HUD mengambang dengan marker T1/T2, TEST, SPAM, dan Start/Stop WAR. Mesin klik tidak berjalan sampai tombol mode ditekan.",
                             color = Color(0xFFD2E3F2),
                             fontSize = 13.sp
                         )
@@ -75,12 +76,15 @@ fun TimesyncSettingsScreen(
                             Text("OVERLAY PERMISSION")
                         }
                         Button(onClick = onShowClock, modifier = Modifier.fillMaxWidth()) {
-                            Text("SHOW FLOATING CLOCK")
+                            Text("SHOW FLOATING HUD + TARGETS")
+                        }
+                        Button(onClick = onOpenEngineSettings, modifier = Modifier.fillMaxWidth()) {
+                            Text("OPEN ENGINE SETTINGS")
                         }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                Text("TIMESYNC • TIME MONITOR", color = Color.Gray, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+                Text("TIMESYNC • CREATED BY SKIPPER", color = Color.Gray, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
         }
     }
