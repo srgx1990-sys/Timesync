@@ -54,6 +54,14 @@ class TimesyncAccessibilityService : AccessibilityService() {
     @Volatile private var activeOperation: Operation = Operation.IDLE
     private var consecutiveFailedDispatches: Int = 0
     private var completedTapCount: Int = 0
+    private var gestureInFlight: Boolean = false
+    private data class PendingTap(
+        val x: Float,
+        val y: Float,
+        val sessionToken: Long,
+        val onFinished: (() -> Unit)?
+    )
+    private val pendingTaps = ArrayDeque<PendingTap>()
     @Volatile private var activeTargetPackage: String? = null
     @Volatile private var activeConfig: TimesyncConfig? = null
 
@@ -216,9 +224,12 @@ class TimesyncAccessibilityService : AccessibilityService() {
                         stopAutomation("WAR SELESAI • T1 SPAM 00–05")
                         return
                     }
-                    // Semua tap diarahkan ke T1 yang sama; tidak ada klik T2.
-                    dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat())
-                    handler.postDelayed(this, intervalMs)
+                    // Satu gesture diselesaikan sebelum siklus berikutnya dimulai.
+                    dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat()) {
+                        if (!isRunning || token != activeSessionToken) return@dispatchTap
+                        val remaining = (intervalMs - 60L).coerceAtLeast(0L)
+                        handler.postDelayed(this, remaining)
+                    }
                 }
             }
             // Klik pertama tepat pada awal detik target (detik 00).
@@ -242,20 +253,21 @@ class TimesyncAccessibilityService : AccessibilityService() {
         consecutiveFailedDispatches = 0
         completedTapCount = 0
         currentStatusText = "TEST UNIVERSAL • T1"
-        dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat())
-        if (config.targetApp.singleTargetDefault) {
-            handler.postDelayed({
-                if (isRunning && token == activeSessionToken) stopAutomation("TEST T1 SELESAI • T2 TIDAK TERSEDIA")
-            }, 250L)
-        } else {
-            handler.postDelayed({
-                if (!isRunning || token != activeSessionToken) return@postDelayed
-                currentStatusText = "TEST • T2"
-                dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat())
+        dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat()) {
+            if (!isRunning || token != activeSessionToken) return@dispatchTap
+            if (config.targetApp.singleTargetDefault) {
+                stopAutomation("TEST T1 GESTURE SELESAI • T2 TIDAK TERSEDIA")
+            } else {
                 handler.postDelayed({
-                    if (isRunning && token == activeSessionToken) stopAutomation("TEST SELESAI • T1/T2")
-                }, 250L)
-            }, config.t1ToT2DelayMs.coerceAtLeast(30L))
+                    if (!isRunning || token != activeSessionToken) return@postDelayed
+                    currentStatusText = "TEST • T2"
+                    dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat()) {
+                        if (isRunning && token == activeSessionToken) {
+                            stopAutomation("TEST GESTURE T1/T2 SELESAI")
+                        }
+                    }
+                }, config.t1ToT2DelayMs.coerceAtLeast(30L))
+            }
         }
     }
 
@@ -281,8 +293,9 @@ class TimesyncAccessibilityService : AccessibilityService() {
         val loop = object : Runnable {
             override fun run() {
                 if (!isRunning || token != activeSessionToken || activeOperation != Operation.SPAM) return
-                dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat())
-                if (isRunning && token == activeSessionToken) handler.postDelayed(this, 500L)
+                dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat()) {
+                    if (isRunning && token == activeSessionToken) handler.postDelayed(this, 500L)
+                }
             }
         }
         loop.run()
@@ -296,26 +309,36 @@ class TimesyncAccessibilityService : AccessibilityService() {
             override fun run() {
                 if (!isRunning || token != activeSessionToken) return
                 if (!isTargetStillForeground()) return
-                executeTargetSequence(config, token)
-                handler.postDelayed(this, intervalMs)
+                val cycleStartedAt = SystemClock.elapsedRealtime()
+                executeTargetSequence(config, token) {
+                    if (!isRunning || token != activeSessionToken) return@executeTargetSequence
+                    val remaining = intervalMs - (SystemClock.elapsedRealtime() - cycleStartedAt)
+                    handler.postDelayed(this, remaining.coerceAtLeast(0L))
+                }
             }
         }
         handler.post(warLoop)
     }
 
-    private fun executeTargetSequence(config: TimesyncConfig, token: Long) {
+    private fun executeTargetSequence(
+        config: TimesyncConfig,
+        token: Long,
+        onComplete: () -> Unit
+    ) {
         if (!isRunning || token != activeSessionToken) return
-        // Klik T1 utama (Shopee Lite maupun multi-target selalu mulai dari T1)
-        dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat())
-
-        // Jika bukan mode 1-target Shopee Lite, lanjutkan klik T2 setelah jeda T1 -> T2
-        if (!config.targetApp.singleTargetDefault) {
-            val delayT2 = config.t1ToT2DelayMs.coerceAtLeast(30L)
-            handler.postDelayed({
-                if (isRunning && token == activeSessionToken) {
-                    dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat())
-                }
-            }, delayT2)
+        // T1 harus selesai sebelum jeda T1→T2 dihitung.
+        dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat()) {
+            if (!isRunning || token != activeSessionToken) return@dispatchTap
+            if (config.targetApp.singleTargetDefault) {
+                onComplete()
+            } else {
+                handler.postDelayed({
+                    if (!isRunning || token != activeSessionToken) return@postDelayed
+                    dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat()) {
+                        if (isRunning && token == activeSessionToken) onComplete()
+                    }
+                }, config.t1ToT2DelayMs.coerceAtLeast(30L))
+            }
         }
     }
 
@@ -397,6 +420,9 @@ class TimesyncAccessibilityService : AccessibilityService() {
             stopAutomation("AUTO-STOP: KONFIGURASI SESI HILANG")
             return false
         }
+        // TEST hanya mengirim koordinat; tidak perlu membaca hierarki UI aplikasi.
+        // Beberapa game/WebView/layar sistem memang tidak menyediakan root node.
+        if (activeOperation == Operation.TEST) return true
         val root = rootInActiveWindow ?: run {
             stopAutomation("AUTO-STOP: JENDELA TARGET TIDAK TERSEDIA")
             return false
@@ -443,27 +469,68 @@ class TimesyncAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun dispatchTap(x: Float, y: Float) {
+    /**
+     * Queue taps so a new dispatchGesture() never interrupts an unfinished tap.
+     * Android reports gesture completion, not whether the target app handled ACTION_UP.
+     */
+    private fun dispatchTap(x: Float, y: Float, onFinished: (() -> Unit)? = null) {
+        if (!isRunning) return
+        pendingTaps.addLast(PendingTap(x, y, activeSessionToken, onFinished))
+        dispatchNextTap()
+    }
+
+    private fun dispatchNextTap() {
+        if (gestureInFlight || pendingTaps.isEmpty() || !isRunning) return
+        val tap = pendingTaps.removeFirst()
+        if (tap.sessionToken != activeSessionToken) {
+            dispatchNextTap()
+            return
+        }
         if (!guardBeforeGesture()) return
-        val path = Path().apply { moveTo(x, y) }
-        // Give Shopee Lite a more reliable tap duration and expose the actual
-        // Accessibility gesture result in the HUD instead of treating queue
-        // acceptance as proof that the tap reached the screen.
-        val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
-        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+
+        val path = Path().apply {
+            moveTo(tap.x, tap.y)
+            // An explicit zero-distance segment makes the tap stroke non-empty.
+            lineTo(tap.x, tap.y)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 60L))
+            .build()
+
+        gestureInFlight = true
         val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
-            override fun onCompleted(gestureDescription: GestureDescription?) {
-                if (isRunning) {
-                    completedTapCount++
-                    currentStatusText = "${activeOperation.name} • TAP SELESAI #$completedTapCount"
+            private fun finish(completed: Boolean) {
+                gestureInFlight = false
+                if (tap.sessionToken == activeSessionToken && isRunning) {
+                    if (completed) {
+                        completedTapCount++
+                        currentStatusText =
+                            "${activeOperation.name} • GESTURE SELESAI #$completedTapCount (KLIK BELUM TERVERIFIKASI)"
+                        consecutiveFailedDispatches = 0
+                    } else {
+                        consecutiveFailedDispatches++
+                        currentStatusText = "${activeOperation.name} • GESTURE DIBATALKAN"
+                        if (consecutiveFailedDispatches >= 4) {
+                            stopAutomation("AUTO-STOP: 4 GESTURE DIBATALKAN")
+                        }
+                    }
+                    tap.onFinished?.invoke()
                 }
+                dispatchNextTap()
             }
 
-            override fun onCancelled(gestureDescription: GestureDescription?) {
-                if (isRunning) currentStatusText = "${activeOperation.name} • TAP DIBATALKAN"
-            }
+            override fun onCompleted(gestureDescription: GestureDescription?) = finish(true)
+            override fun onCancelled(gestureDescription: GestureDescription?) = finish(false)
         }, handler)
+
         recordGestureDispatch(accepted)
+        if (!accepted) {
+            gestureInFlight = false
+            if (tap.sessionToken == activeSessionToken && isRunning) {
+                tap.onFinished?.invoke()
+            }
+            dispatchNextTap()
+        }
     }
 
     private fun dispatchSwipePath(path: Path, durationMs: Long) {
@@ -495,6 +562,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         activeConfig = null
         activeSessionToken = -1L
         handler.removeCallbacksAndMessages(null)
+        pendingTaps.clear()
         currentStatusText = reason
     }
 
