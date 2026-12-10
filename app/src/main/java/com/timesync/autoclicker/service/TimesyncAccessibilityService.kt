@@ -533,6 +533,14 @@ class TimesyncAccessibilityService : AccessibilityService() {
                 tap.onFinished?.invoke()
             }
             dispatchNextTap()
+        } else {
+            // Fail safe if an OEM accessibility implementation never returns
+            // its completion callback: restore touchability and stop cleanly.
+            handler.postDelayed({
+                if (activeGestureId == gestureId && gestureInFlight) {
+                    stopAutomation("AUTO-STOP: CALLBACK GESTURE TIMEOUT")
+                }
+            }, 1_000L)
         }
     }
 
