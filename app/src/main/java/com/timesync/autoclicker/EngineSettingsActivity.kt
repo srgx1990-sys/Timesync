@@ -175,9 +175,9 @@ class EngineSettingsActivity : AppCompatActivity() {
     private fun updateModeHints() {
         binding.tvAppModeHint.text = when {
             binding.chipShopeeLite.isChecked ->
-                "Shopee Lite aktif: mode 1 target utama (T1 ORDER) dengan interval default 100 ms."
+                "Shopee Lite aktif: mode 1 target: T1 diklik satu kali pada waktu jadwal."
             binding.chipShopee.isChecked ->
-                "Shopee aktif: mode multi-target (T1 → T2) dengan jeda terkalibrasi."
+                "Shopee aktif: mode multi-target: T1 satu kali, lalu T2 berulang setelah jeda yang diatur."
             else ->
                 "Tokopedia aktif: mode multi-target (T1 → T2) dengan jeda terkalibrasi."
         }
