@@ -83,9 +83,10 @@ class MainActivity : AppCompatActivity() {
                         if (!Settings.canDrawOverlays(this)) {
                             Toast.makeText(this, "Aktifkan izin Overlay terlebih dahulu", Toast.LENGTH_SHORT).show()
                         } else {
-                            val current = activeConfig ?: return@TimesyncSettingsScreen
-                            presetRepo.save(current)
-                            overlayManager.show(current)
+                            activeConfig?.let { current ->
+                                presetRepo.save(current)
+                                overlayManager.show(current)
+                            }
                         }
                     }
                 )
