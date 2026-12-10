@@ -33,6 +33,10 @@ class TimesyncAccessibilityService : AccessibilityService() {
         var currentStatusText: String = "IDLE"
             private set
 
+        @Volatile
+        var currentOperationLabel: String = "IDLE"
+            private set
+
         fun publishExternalStatus(message: String) {
             currentStatusText = message
         }
@@ -151,6 +155,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         completedTapCount = 0
         val token = activeSessionToken
         activeOperation = Operation.WAR
+        currentOperationLabel = "WAR"
         currentStatusText = "WAR TERJADWAL → ${config.targetTimeText}"
 
         if (config.targetApp.singleTargetDefault) {
@@ -223,6 +228,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         val token = activeSessionToken
         isRunning = true
         activeOperation = Operation.TEST
+        currentOperationLabel = "TEST"
         consecutiveFailedDispatches = 0
         completedTapCount = 0
         currentStatusText = "TEST • T1"
@@ -260,6 +266,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         val token = activeSessionToken
         isRunning = true
         activeOperation = Operation.SPAM
+        currentOperationLabel = "SPAM"
         consecutiveFailedDispatches = 0
         completedTapCount = 0
         currentStatusText = "SPAM T2 • 500 ms"
@@ -453,6 +460,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
     fun stopAutomation(reason: String = "STOPPED") {
         isRunning = false
         activeOperation = Operation.IDLE
+        currentOperationLabel = "IDLE"
         activeTargetPackage = null
         activeConfig = null
         activeSessionToken = -1L
