@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="340dp"
+    android:layout_width="320dp"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_hud_pill"
-    android:elevation="10dp"
     android:gravity="center_vertical"
     android:orientation="vertical"
-    android:padding="10dp">
+    android:padding="8dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -28,104 +27,101 @@
                 android:layout_height="wrap_content"
                 android:fontFamily="monospace"
                 android:text="12:00:00.000"
-                android:textColor="#39E8FF"
-                android:textSize="18sp"
+                android:textColor="#00E5FF"
+                android:textSize="16sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/tvHudStatus"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
                 android:maxLines="1"
-                android:text="READY"
+                android:ellipsize="end"
+                android:text="READY • WAR + PUZZLE"
                 android:textColor="#F0F6FC"
                 android:textSize="10sp" />
         </LinearLayout>
 
         <Button
             android:id="@+id/btnHudTimeAdjust"
-            android:layout_width="52dp"
-            android:layout_height="40dp"
-            android:backgroundTint="#2478E8"
+            android:layout_width="48dp"
+            android:layout_height="36dp"
+            android:backgroundTint="#1F6FEB"
             android:minWidth="0dp"
             android:padding="0dp"
             android:text="EDIT"
             android:textColor="#FFFFFF"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:textSize="10sp" />
 
         <Button
             android:id="@+id/btnHudHide"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_marginStart="5dp"
-            android:backgroundTint="#303B4C"
+            android:layout_width="38dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="4dp"
+            android:backgroundTint="#30363D"
             android:minWidth="0dp"
             android:padding="0dp"
             android:text="−"
             android:textColor="#F0F6FC"
-            android:textSize="20sp" />
+            android:textSize="18sp" />
 
         <Button
             android:id="@+id/btnHudClose"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_marginStart="5dp"
-            android:backgroundTint="#303B4C"
+            android:layout_width="38dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="4dp"
+            android:backgroundTint="#30363D"
             android:minWidth="0dp"
             android:padding="0dp"
             android:text="✕"
             android:textColor="#F0F6FC"
-            android:textSize="14sp" />
+            android:textSize="12sp" />
     </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="7dp"
+        android:layout_marginTop="4dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <Button
             android:id="@+id/btnHudTest"
             android:layout_width="0dp"
-            android:layout_height="46dp"
-            android:layout_marginEnd="5dp"
+            android:layout_height="40dp"
             android:layout_weight="1"
-            android:backgroundTint="#2478E8"
+            android:layout_marginEnd="4dp"
+            android:backgroundTint="#1F6FEB"
             android:minWidth="0dp"
-            android:paddingHorizontal="3dp"
-            android:text="TEST"
+            android:paddingHorizontal="4dp"
+            android:text="Test"
             android:textColor="#FFFFFF"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:textSize="10sp" />
 
         <Button
             android:id="@+id/btnHudSpam"
             android:layout_width="0dp"
-            android:layout_height="46dp"
-            android:layout_marginEnd="5dp"
+            android:layout_height="40dp"
             android:layout_weight="1"
-            android:backgroundTint="#D99A19"
+            android:layout_marginEnd="4dp"
+            android:backgroundTint="#D29922"
             android:minWidth="0dp"
-            android:paddingHorizontal="3dp"
-            android:text="SPAM T2"
+            android:paddingHorizontal="4dp"
+            android:text="Gotcha!"
             android:textColor="#FFFFFF"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:textSize="10sp" />
 
         <Button
             android:id="@+id/btnHudStartStop"
             android:layout_width="0dp"
-            android:layout_height="46dp"
+            android:layout_height="40dp"
             android:layout_weight="1.2"
-            android:backgroundTint="#20A64A"
+            android:backgroundTint="#2EA043"
             android:minWidth="0dp"
-            android:paddingHorizontal="3dp"
-            android:text="MULAI WAR"
+            android:paddingHorizontal="4dp"
+            android:text="Gasss!"
             android:textColor="#FFFFFF"
-            android:textSize="11sp"
+            android:textSize="10sp"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -133,10 +129,10 @@
         android:id="@+id/tvHudCredit"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="3dp"
+        android:layout_marginTop="2dp"
         android:gravity="center"
-        android:letterSpacing="0.06"
         android:text="CREATED BY SKIPPER"
-        android:textColor="#A9B6C8"
-        android:textSize="9sp" />
+        android:textColor="#8B949E"
+        android:textSize="9sp"
+        android:letterSpacing="0.04" />
 </LinearLayout>
