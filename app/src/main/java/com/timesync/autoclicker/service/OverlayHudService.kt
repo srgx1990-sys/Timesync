@@ -25,7 +25,6 @@ import android.text.InputType
 import android.app.AlertDialog
 import androidx.core.app.NotificationCompat
 import com.timesync.autoclicker.R
-import com.timesync.autoclicker.model.RunMode
 import com.timesync.autoclicker.util.PrefsManager
 import com.timesync.autoclicker.util.TimeSyncManager
 
@@ -82,7 +81,7 @@ class OverlayHudService : Service() {
     override fun onDestroy() {
         handler.removeCallbacks(clockTicker)
         // Hiding uses GONE and keeps this service alive. If the service is actually
-        // destroyed, stop automation so no invisible WAR/GOTCHA can continue.
+        // destroyed, stop any active automation session.
         if (TimesyncAccessibilityService.isRunning) {
             TimesyncAccessibilityService.instance?.stopAutomation("HUD DITUTUP • OTOMASI DIHENTIKAN")
         }
@@ -103,7 +102,7 @@ class OverlayHudService : Service() {
         val notification = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.drawable.ic_timesync_logo)
             .setContentTitle("Timesync HUD Aktif")
-            .setContentText("Siap untuk Mode WAR, Gotcha!, & Puzzle Shopee")
+            .setContentText("Siap untuk WAR, Test, dan SPAM T2")
             .setOngoing(true)
             .build()
 
@@ -135,18 +134,38 @@ class OverlayHudService : Service() {
             showTargetTimeEditor()
         }
 
-        val gotchaSwitch = hudView!!.findViewById<android.widget.Switch>(R.id.switchHudGotcha)
-        gotchaSwitch.isChecked = config.runMode == RunMode.GOTCHA
-        gotchaSwitch.setOnCheckedChangeListener { _, checked ->
-            val latest = prefsManager.loadConfig()
-            prefsManager.saveConfig(latest.copy(runMode = if (checked) RunMode.GOTCHA else RunMode.WAR))
+        hudView!!.findViewById<Button>(R.id.btnHudTest).setOnClickListener {
+            if (TimesyncAccessibilityService.isRunning) {
+                Toast.makeText(this, "STOP proses aktif sebelum TEST.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            TimesyncAccessibilityService.instance?.startTest(prefsManager.loadConfig())
+                ?: Toast.makeText(this, "Aktifkan Accessibility Service terlebih dahulu.", Toast.LENGTH_LONG).show()
+            syncWarUiState()
+        }
+
+        hudView!!.findViewById<Button>(R.id.btnHudSpam).setOnClickListener {
+            val engine = TimesyncAccessibilityService.instance
+            if (TimesyncAccessibilityService.currentOperationLabel == "SPAM") {
+                engine?.stopAutomation("SPAM DIHENTIKAN MANUAL")
+            } else if (TimesyncAccessibilityService.isRunning) {
+                Toast.makeText(this, "Hentikan proses aktif sebelum SPAM.", Toast.LENGTH_SHORT).show()
+            } else {
+                engine?.startSpam(prefsManager.loadConfig())
+                    ?: Toast.makeText(this, "Aktifkan Accessibility Service terlebih dahulu.", Toast.LENGTH_LONG).show()
+            }
+            syncWarUiState()
         }
 
         hudView!!.findViewById<Button>(R.id.btnHudStartStop).setOnClickListener {
             val engine = TimesyncAccessibilityService.instance
-            if (TimesyncAccessibilityService.isRunning) {
-                engine?.stopAutomation("STOP MANUAL (KILL-SWITCH)")
+            if (TimesyncAccessibilityService.currentOperationLabel == "WAR") {
+                engine?.stopAutomation("WAR DIHENTIKAN MANUAL")
                 syncWarUiState()
+                return@setOnClickListener
+            }
+            if (TimesyncAccessibilityService.isRunning) {
+                Toast.makeText(this, "Hentikan TEST/SPAM sebelum memulai WAR.", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             if (engine == null) {
@@ -164,12 +183,7 @@ class OverlayHudService : Service() {
                 Toast.makeText(this, "Aplikasi target belum terpasang.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
-            if (latestConfig.runMode == RunMode.GOTCHA && latestConfig.targetApp.name != "SHOPEE") {
-                Toast.makeText(this, "Gotcha setelah WAR saat ini hanya didukung untuk alur Shopee T1/T2.", Toast.LENGTH_LONG).show()
-                return@setOnClickListener
-            }
-            engine.startWarSession(latestConfig.copy(runMode = RunMode.WAR),
-                startGotchaAfterWar = latestConfig.runMode == RunMode.GOTCHA)
+            engine.startWarSession(latestConfig)
             // startWarSession validates synchronously; only accepted sessions lock markers.
             syncWarUiState()
         }
@@ -259,11 +273,18 @@ class OverlayHudService : Service() {
      */
     private fun syncWarUiState() {
         val running = TimesyncAccessibilityService.isRunning
+        val operation = TimesyncAccessibilityService.currentOperationLabel
         hudView?.findViewById<Button>(R.id.btnHudStartStop)?.text =
-            if (running) "STOP" else "START"
+            if (operation == "WAR") "STOP WAR" else "MULAI WAR"
+        hudView?.findViewById<Button>(R.id.btnHudStartStop)?.isEnabled =
+            !running || operation == "WAR"
+        hudView?.findViewById<Button>(R.id.btnHudTest)?.isEnabled = !running
+        hudView?.findViewById<Button>(R.id.btnHudSpam)?.apply {
+            text = if (operation == "SPAM") "STOP SPAM" else "SPAM T2"
+            isEnabled = !running || operation == "SPAM"
+        }
         hudView?.findViewById<Button>(R.id.btnHudTimeAdjust)?.visibility =
             if (running) View.GONE else View.VISIBLE
-        hudView?.findViewById<android.widget.Switch>(R.id.switchHudGotcha)?.isEnabled = !running
 
         if (running) {
             markerT1View?.visibility = View.GONE
