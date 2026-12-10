@@ -124,4 +124,15 @@
             android:textSize="10sp"
             android:textStyle="bold" />
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/tvHudCredit"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:gravity="center"
+        android:text="CREATED BY SKIPPER"
+        android:textColor="#8B949E"
+        android:textSize="9sp"
+        android:letterSpacing="0.04" />
 </LinearLayout>
