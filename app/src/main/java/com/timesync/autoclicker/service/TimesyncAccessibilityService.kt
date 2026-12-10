@@ -54,6 +54,8 @@ class TimesyncAccessibilityService : AccessibilityService() {
     private var consecutiveFailedDispatches: Int = 0
     private var completedTapCount: Int = 0
     private var gestureInFlight: Boolean = false
+    private var activeGestureId: Long = 0L
+    private var nextGestureId: Long = 0L
     private data class PendingTap(
         val x: Float,
         val y: Float,
@@ -492,18 +494,23 @@ class TimesyncAccessibilityService : AccessibilityService() {
             .build()
 
         gestureInFlight = true
+        val gestureId = ++nextGestureId
+        activeGestureId = gestureId
         val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
             private fun finish(completed: Boolean) {
+                // Ignore a late callback from a session that has already stopped/reset.
+                if (activeGestureId != gestureId) return
                 gestureInFlight = false
                 if (tap.sessionToken == activeSessionToken && isRunning) {
                     if (completed) {
                         completedTapCount++
                         currentStatusText =
-                            "${activeOperation.name} • GESTURE SELESAI #$completedTapCount (KLIK BELUM TERVERIFIKASI)"
+                            "${activeOperation.name} • GESTURE SELESAI #$completedTapCount @${tap.x.toInt()},${tap.y.toInt()} (KLIK BELUM TERVERIFIKASI)"
                         consecutiveFailedDispatches = 0
                     } else {
                         consecutiveFailedDispatches++
-                        currentStatusText = "${activeOperation.name} • GESTURE DIBATALKAN"
+                        currentStatusText =
+                            "${activeOperation.name} • GESTURE DIBATALKAN @${tap.x.toInt()},${tap.y.toInt()}"
                         if (consecutiveFailedDispatches >= 4) {
                             stopAutomation("AUTO-STOP: 4 GESTURE DIBATALKAN")
                         }
@@ -557,6 +564,10 @@ class TimesyncAccessibilityService : AccessibilityService() {
         activeSessionToken = -1L
         handler.removeCallbacksAndMessages(null)
         pendingTaps.clear()
+        // A gesture already handed to Android cannot be recalled; invalidate its
+        // callback so it cannot block or overwrite the next session.
+        activeGestureId = ++nextGestureId
+        gestureInFlight = false
         currentStatusText = reason
     }
 
