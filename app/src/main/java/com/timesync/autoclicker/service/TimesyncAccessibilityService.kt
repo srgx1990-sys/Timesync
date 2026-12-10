@@ -43,7 +43,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
         /** TEST is a universal coordinate check; WAR/SPAM remain bound to the selected app. */
         internal fun shouldEnforceTargetPackage(operation: String): Boolean =
-            operation != "TEST"
+            operation != "TEST" && operation != "SPAM"
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -266,11 +266,9 @@ class TimesyncAccessibilityService : AccessibilityService() {
             currentStatusText = "SPAM T2 TIDAK TERSEDIA UNTUK TARGET 1 TOMBOL"
             return
         }
-        if (!isConfiguredTargetForeground(config)) {
-            currentStatusText = "BUKA ${config.targetApp.displayName} TERLEBIH DAHULU"
-            return
-        }
-        activeTargetPackage = config.targetApp.packageName
+        // SPAM T2 is universal: it uses the saved T2 screen coordinate on
+        // whichever app/site is currently visible, without launching Shopee.
+        activeTargetPackage = null
         activeConfig = config
         activeSessionToken = SystemClock.elapsedRealtime()
         val token = activeSessionToken
@@ -279,7 +277,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         currentOperationLabel = "SPAM"
         consecutiveFailedDispatches = 0
         completedTapCount = 0
-        currentStatusText = "SPAM T2 • 500 ms"
+        currentStatusText = "SPAM T2 UNIVERSAL • 500 ms"
         val loop = object : Runnable {
             override fun run() {
                 if (!isRunning || token != activeSessionToken || activeOperation != Operation.SPAM) return
