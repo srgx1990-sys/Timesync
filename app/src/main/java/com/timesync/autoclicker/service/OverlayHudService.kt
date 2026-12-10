@@ -313,12 +313,12 @@ class OverlayHudService : Service() {
         val running = TimesyncAccessibilityService.isRunning
         val operation = TimesyncAccessibilityService.currentOperationLabel
         hudView?.findViewById<Button>(R.id.btnHudStartStop)?.text =
-            if (operation == "WAR") "STOP Gasss!" else "Gasss!"
+            if (operation == "WAR") "STOP WAR" else "WAR"
         hudView?.findViewById<Button>(R.id.btnHudStartStop)?.isEnabled =
             !running || operation == "WAR"
         hudView?.findViewById<Button>(R.id.btnHudTest)?.isEnabled = !running
         hudView?.findViewById<Button>(R.id.btnHudSpam)?.apply {
-            text = if (operation == "SPAM") "STOP Gotcha!" else "Gotcha!"
+            text = if (operation == "SPAM") "STOP SPAM" else "SPAM"
             isEnabled = !running || operation == "SPAM"
         }
         hudView?.findViewById<Button>(R.id.btnHudTimeAdjust)?.visibility =
