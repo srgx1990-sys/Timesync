@@ -77,11 +77,11 @@ class EngineSettingsActivity : AppCompatActivity() {
     private fun setupListeners() {
         binding.btnSyncTime.setOnClickListener {
             binding.btnSyncTime.isEnabled = false
-            binding.btnSyncTime.text = "Syncing NTP + GNSS..."
+            binding.btnSyncTime.text = "Syncing NTP quorum..."
             lifecycleScope.launch {
-                val res = TimeSyncManager.syncWithBmkgNtp(this@EngineSettingsActivity)
+                val res = TimeSyncManager.syncWithNtpQuorum(this@EngineSettingsActivity)
                 binding.btnSyncTime.isEnabled = true
-                binding.btnSyncTime.text = "Sync NTP / GNSS"
+                binding.btnSyncTime.text = "Sync NTP Quorum"
                 res.onSuccess { offset ->
                     updateOffsetBadges(offset)
                     val updated = collectConfigFromUi().copy(clockOffsetMs = offset)
@@ -187,12 +187,12 @@ class EngineSettingsActivity : AppCompatActivity() {
 
     private fun updateOffsetBadges(offsetMs: Long) {
         if (!TimeSyncManager.isSyncReady) {
-            binding.tvSyncBadge.text = "BELUM SINKRON • NTP BMKG"
-            binding.tvOffsetDetail.text = "Tekan Sync NTP BMKG sebelum ARM. Pembanding manual: time.is/id/Indonesia."
+            binding.tvSyncBadge.text = "BELUM SINKRON • NTP QUORUM"
+            binding.tvOffsetDetail.text = "Tekan Sync NTP QUORUM sebelum ARM. Pembanding manual: time.is/id/Indonesia."
             return
         }
         val formatted = formatOffset(offsetMs)
-        binding.tvSyncBadge.text = "BMKG NTP • WIB • OFFSET $formatted"
+        binding.tvSyncBadge.text = "NTP QUORUM • WIB • OFFSET $formatted"
         binding.tvOffsetDetail.text =
             "NTP RTT terbaik: ${TimeSyncManager.lastRoundTripMs} ms • Jadwal memakai monotonic clock. Pembanding: time.is/id/Indonesia."
     }
