@@ -507,52 +507,66 @@ class TimesyncAccessibilityService : AccessibilityService() {
         gestureInFlight = true
         val gestureId = ++nextGestureId
         activeGestureId = gestureId
-        val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
+        val callback = object : GestureResultCallback() {
             private fun finish(completed: Boolean) {
                 // Ignore a late callback from a session that has already stopped/reset.
                 if (activeGestureId != gestureId) return
                 gestureInFlight = false
-                OverlayHudService.setGesturePassThrough(false)
+                val overlayRestored = OverlayHudService.setGesturePassThrough(false)
                 if (tap.sessionToken == activeSessionToken && isRunning) {
                     if (completed) {
                         completedTapCount++
-                        currentStatusText =
-                            "${activeOperation.name} • GESTURE SELESAI #$completedTapCount @${tapX.toInt()},${tapY.toInt()} (KLIK BELUM TERVERIFIKASI)"
                         consecutiveFailedDispatches = 0
+                        currentStatusText =
+                            "${activeOperation.name} • ANDROID CALLBACK COMPLETED #$completedTapCount @${tapX.toInt()},${tapY.toInt()} • TARGET BELUM TERVERIFIKASI"
                     } else {
                         consecutiveFailedDispatches++
                         currentStatusText =
-                            "${activeOperation.name} • GESTURE DIBATALKAN @${tapX.toInt()},${tapY.toInt()}"
+                            "${activeOperation.name} • ANDROID CALLBACK CANCELLED @${tapX.toInt()},${tapY.toInt()}"
                         if (consecutiveFailedDispatches >= 4) {
                             stopAutomation("AUTO-STOP: 4 GESTURE DIBATALKAN")
                         }
                     }
-                    tap.onFinished?.invoke()
+                    if (!overlayRestored && isRunning) {
+                        stopAutomation("AUTO-STOP: OVERLAY GAGAL DIPULIHKAN")
+                    } else if (isRunning) {
+                        tap.onFinished?.invoke()
+                    }
                 }
                 dispatchNextTap()
             }
 
             override fun onCompleted(gestureDescription: GestureDescription?) = finish(true)
             override fun onCancelled(gestureDescription: GestureDescription?) = finish(false)
-        }, handler)
+        }
+
+        // dispatchGesture() can reject a request synchronously or throw on an
+        // OEM/framework edge case. Neither case may be reported as a completed
+        // TEST, and the completion continuation must never run on rejection.
+        val accepted = try {
+            dispatchGesture(gesture, callback, handler)
+        } catch (error: RuntimeException) {
+            gestureInFlight = false
+            OverlayHudService.setGesturePassThrough(false)
+            stopAutomation("AUTO-STOP: DISPATCH EXCEPTION • ${error.javaClass.simpleName}")
+            return
+        }
 
         recordGestureDispatch(accepted)
         if (!accepted) {
             gestureInFlight = false
             OverlayHudService.setGesturePassThrough(false)
-            if (tap.sessionToken == activeSessionToken && isRunning) {
-                tap.onFinished?.invoke()
-            }
-            dispatchNextTap()
-        } else {
-            // Fail safe if an OEM accessibility implementation never returns
-            // its completion callback: restore touchability and stop cleanly.
-            handler.postDelayed({
-                if (activeGestureId == gestureId && gestureInFlight) {
-                    stopAutomation("AUTO-STOP: CALLBACK GESTURE TIMEOUT")
-                }
-            }, 1_000L)
+            stopAutomation("AUTO-STOP: ANDROID MENOLAK GESTURE $marker @${tapX.toInt()},${tapY.toInt()}")
+            return
         }
+
+        // Fail safe if an OEM accessibility implementation never returns
+        // its completion callback: restore touchability and stop cleanly.
+        handler.postDelayed({
+            if (activeGestureId == gestureId && gestureInFlight) {
+                stopAutomation("AUTO-STOP: CALLBACK GESTURE TIMEOUT")
+            }
+        }, 1_000L)
     }
 
     private fun dispatchSwipePath(path: Path, durationMs: Long) {
