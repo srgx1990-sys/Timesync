@@ -5,6 +5,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import com.timesync.autoclicker.engine.PuzzleSolverEngine
 import com.timesync.autoclicker.model.TargetApp
 import com.timesync.autoclicker.model.TimesyncConfig
+import com.timesync.autoclicker.service.TimesyncAccessibilityService
 import com.timesync.autoclicker.util.PrefsManager
 import com.timesync.autoclicker.util.ScreenCoordinateMapper
 import com.timesync.autoclicker.util.TimeSyncManager
@@ -22,6 +23,14 @@ import java.util.TimeZone
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class TimesyncCoreTest {
+
+    @Test
+    fun `universal TEST does not enforce selected target package`() {
+        assertFalse(TimesyncAccessibilityService.shouldEnforceTargetPackage("TEST"))
+        assertTrue(TimesyncAccessibilityService.shouldEnforceTargetPackage("WAR"))
+        assertTrue(TimesyncAccessibilityService.shouldEnforceTargetPackage("SPAM"))
+        assertTrue(TimesyncAccessibilityService.shouldEnforceTargetPackage("IDLE"))
+    }
 
     @Test
     fun `saved clock offset is not trusted after process initialization`() {
