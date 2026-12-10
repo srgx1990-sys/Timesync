@@ -3,7 +3,6 @@ package com.timesync.autoclicker.util
 import android.content.Context
 import android.util.DisplayMetrics
 import android.view.WindowManager
-import kotlin.math.roundToInt
 import com.timesync.autoclicker.model.TargetApp
 import com.timesync.autoclicker.model.TimesyncConfig
 
