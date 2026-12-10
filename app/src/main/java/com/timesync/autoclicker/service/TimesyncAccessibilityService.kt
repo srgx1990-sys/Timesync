@@ -109,6 +109,9 @@ class TimesyncAccessibilityService : AccessibilityService() {
         event ?: return
         if (!isRunning) return
         val config = activeConfig ?: return
+        // TEST only validates a raw screen coordinate. It must not be cancelled
+        // because a WebView, game, or system surface exposes no accessibility root.
+        if (activeOperation == Operation.TEST) return
         val root = rootInActiveWindow ?: run {
             stopAutomation("AUTO-STOP: JENDELA TARGET TIDAK TERSEDIA")
             return
