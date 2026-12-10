@@ -12,7 +12,7 @@ data class TimesyncConfig(
     val clockOffsetMs: Long = 0L,
     val t1CorrectionMs: Long = -35L,
     val t1ToT2DelayMs: Long = 120L,
-    val repeatIntervalMs: Long = 180L,
+    val repeatIntervalMs: Long = 100L,
     val puzzleEnabled: Boolean = true,
     val autoStopOnPayment: Boolean = true,
     val t1X: Int = 540,
