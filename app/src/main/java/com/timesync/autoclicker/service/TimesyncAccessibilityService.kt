@@ -40,6 +40,10 @@ class TimesyncAccessibilityService : AccessibilityService() {
         fun publishExternalStatus(message: String) {
             currentStatusText = message
         }
+
+        /** TEST is a universal coordinate check; WAR/SPAM remain bound to the selected app. */
+        internal fun shouldEnforceTargetPackage(operation: String): Boolean =
+            operation != "TEST"
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -105,19 +109,26 @@ class TimesyncAccessibilityService : AccessibilityService() {
             return
         }
         val foregroundPackage = root.packageName?.toString()
-        if (foregroundPackage != activeTargetPackage) {
+        if (shouldEnforceTargetPackage(activeOperation.name) &&
+            foregroundPackage != activeTargetPackage
+        ) {
             stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
             return
         }
 
-        // Puzzle guard only applies to regular Shopee and only when enabled.
-        if (config.puzzleEnabled && isShopeePackage(foregroundPackage)) {
+        // TEST is intentionally app-agnostic. Shopee-specific guards only run
+        // during WAR/SPAM sessions on the actual Shopee package.
+        if (activeOperation != Operation.TEST &&
+            config.puzzleEnabled && isShopeePackage(foregroundPackage)
+        ) {
             handlePuzzleMonitoring(root)
             if (!isRunning) return
         }
 
-        // Payment page is always a hard stop. No payment action is automated.
-        if (detectPaymentScreen(root)) {
+        // Payment page is a hard stop for automation sessions, never for universal TEST.
+        if (activeOperation != Operation.TEST &&
+            isShopeePackage(foregroundPackage) && detectPaymentScreen(root)
+        ) {
             triggerVibration(shortPulse = true)
             stopAutomation("AUTO-STOP: HALAMAN PEMBAYARAN")
             return
@@ -218,11 +229,10 @@ class TimesyncAccessibilityService : AccessibilityService() {
     /** One-shot coordinate verification: T1 once, then T2 once after configured delay. */
     fun startTest(config: TimesyncConfig) {
         stopAutomation("RESET TEST")
-        if (!isConfiguredTargetForeground(config)) {
-            currentStatusText = "BUKA ${config.targetApp.displayName} TERLEBIH DAHULU"
-            return
-        }
-        activeTargetPackage = config.targetApp.packageName
+        // Unlike WAR/SPAM, TEST validates raw screen coordinates on the
+        // currently visible app/site (for example touchscreentest.org).
+        // It must not require the selected shopping app to be foreground.
+        activeTargetPackage = null
         activeConfig = config
         activeSessionToken = SystemClock.elapsedRealtime()
         val token = activeSessionToken
@@ -231,7 +241,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         currentOperationLabel = "TEST"
         consecutiveFailedDispatches = 0
         completedTapCount = 0
-        currentStatusText = "TEST • T1"
+        currentStatusText = "TEST UNIVERSAL • T1"
         dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat())
         if (config.targetApp.singleTargetDefault) {
             handler.postDelayed({
@@ -395,16 +405,21 @@ class TimesyncAccessibilityService : AccessibilityService() {
             return false
         }
         val foregroundPackage = root.packageName?.toString()
-        if (foregroundPackage != activeTargetPackage) {
+        if (shouldEnforceTargetPackage(activeOperation.name) &&
+            foregroundPackage != activeTargetPackage
+        ) {
             stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
             return false
         }
-        if (detectPaymentScreen(root)) {
+        if (activeOperation != Operation.TEST &&
+            isShopeePackage(foregroundPackage) && detectPaymentScreen(root)
+        ) {
             triggerVibration(shortPulse = true)
             stopAutomation("AUTO-STOP: HALAMAN PEMBAYARAN")
             return false
         }
-        if (config.puzzleEnabled && isShopeePackage(foregroundPackage) &&
+        if (activeOperation != Operation.TEST &&
+            config.puzzleEnabled && isShopeePackage(foregroundPackage) &&
             PuzzleSolverEngine.scanWindowForPuzzle(
                 rootNode = root,
                 fallbackStartX = 0f,
