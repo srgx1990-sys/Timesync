@@ -4,6 +4,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
+import android.content.res.Configuration
 import android.content.Intent
 import android.graphics.PixelFormat
 import android.os.Build
@@ -52,6 +53,14 @@ class OverlayHudService : Service() {
                 TimesyncAccessibilityService.currentStatusText
             syncWarUiState()
             handler.postDelayed(this, 100L)
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Recalculate marker placement after display density/size changes.
+        if (::windowManager.isInitialized && ::t1Params.isInitialized) {
+            restoreStoredMarkerCoordinates()
         }
     }
 
