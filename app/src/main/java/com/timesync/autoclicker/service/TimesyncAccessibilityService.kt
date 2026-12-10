@@ -17,7 +17,6 @@ import com.timesync.autoclicker.engine.PuzzleSolverEngine
 import com.timesync.autoclicker.model.TimesyncConfig
 import com.timesync.autoclicker.util.PrefsManager
 import com.timesync.autoclicker.util.TimeSyncManager
-import kotlin.random.Random
 
 class TimesyncAccessibilityService : AccessibilityService() {
 
@@ -43,7 +42,8 @@ class TimesyncAccessibilityService : AccessibilityService() {
     private var activeSessionToken: Long = 0L
     private var puzzleAttempts: Int = 0
     private var lastPuzzleAttemptMs: Long = 0L
-    private var gotchaDeadlineElapsedMs: Long = 0L
+    private enum class Operation { IDLE, WAR, TEST, SPAM }
+    @Volatile private var activeOperation: Operation = Operation.IDLE
     private var consecutiveFailedDispatches: Int = 0
     private var completedTapCount: Int = 0
     @Volatile private var activeTargetPackage: String? = null
@@ -124,7 +124,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
     }
 
-    fun startWarSession(config: TimesyncConfig, startGotchaAfterWar: Boolean = false) {
+    fun startWarSession(config: TimesyncConfig) {
         stopAutomation("RESET")
         if (!TimeSyncManager.isSyncReady) {
             currentStatusText = "SYNC NTP BMKG TERLEBIH DAHULU"
@@ -145,14 +145,16 @@ class TimesyncAccessibilityService : AccessibilityService() {
         activeConfig = config
         activeSessionToken = SystemClock.elapsedRealtime()
         isRunning = true
+        activeOperation = Operation.WAR
         puzzleAttempts = 0
         consecutiveFailedDispatches = 0
         completedTapCount = 0
         val token = activeSessionToken
-        currentStatusText = if (startGotchaAfterWar) "WAR TERJADWAL → GOTCHA AKTIF" else "START → ${config.targetTimeText}"
+        activeOperation = Operation.WAR
+        currentStatusText = "WAR TERJADWAL → ${config.targetTimeText}"
 
         if (config.targetApp.singleTargetDefault) {
-            scheduleShopeeWarWindow(config, token, targetEpochMs, startGotchaAfterWar)
+            scheduleShopeeWarWindow(config, token, targetEpochMs)
         } else {
             val scheduler = object : Runnable {
                 override fun run() {
@@ -173,46 +175,6 @@ class TimesyncAccessibilityService : AccessibilityService() {
         }
     }
 
-    fun startGotchaSession(config: TimesyncConfig) {
-        stopAutomation("RESET")
-        if (!isConfiguredTargetForeground(config)) {
-            currentStatusText = "BUKA ${config.targetApp.displayName} TERLEBIH DAHULU"
-            return
-        }
-        activeTargetPackage = config.targetApp.packageName
-        activeConfig = config
-        activeSessionToken = SystemClock.elapsedRealtime()
-        isRunning = true
-        puzzleAttempts = 0
-        consecutiveFailedDispatches = 0
-        val token = activeSessionToken
-        val maxDurationMs = config.gotchaMaxMinutes.coerceIn(1, 60) * 60_000L
-        gotchaDeadlineElapsedMs = SystemClock.elapsedRealtime() + maxDurationMs
-        currentStatusText = "GOTCHA! (${config.gotchaMaxMinutes}m)"
-
-        var cycleCount = 0
-        val gotchaLoop = object : Runnable {
-            override fun run() {
-                if (!isRunning || token != activeSessionToken) return
-                if (!isTargetStillForeground()) return
-                if (SystemClock.elapsedRealtime() >= gotchaDeadlineElapsedMs) {
-                    triggerVibration(shortPulse = true)
-                    stopAutomation("GOTCHA AUTO-STOP (${config.gotchaMaxMinutes}m)")
-                    return
-                }
-
-                executeTargetSequence(config, token)
-                cycleCount++
-
-                // Ritme santai 180-320 ms + micro-pause berkala setiap 8 siklus
-                val baseInterval = Random.nextLong(180L, 321L)
-                val microPause = if (cycleCount % 8 == 0) Random.nextLong(220L, 420L) else 0L
-                handler.postDelayed(this, baseInterval + microPause)
-            }
-        }
-        handler.post(gotchaLoop)
-    }
-
     /**
      * Mode 1-target (Shopee Lite): pada detik 00 tekan T1 sebagai refresh,
      * lalu spam T1 pada tombol/koordinat yang sama sesuai repeatIntervalMs
@@ -222,7 +184,6 @@ class TimesyncAccessibilityService : AccessibilityService() {
         config: TimesyncConfig,
         token: Long,
         targetEpochMs: Long,
-        startGotchaAfterWar: Boolean
     ) {
         val delayUntilTarget = (targetEpochMs - TimeSyncManager.currentWibEpochMs()).coerceAtLeast(0L)
         val intervalMs = config.repeatIntervalMs.coerceAtLeast(80L)
@@ -236,12 +197,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
                     if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return
                     val now = SystemClock.elapsedRealtime()
                     if (now >= endElapsedMs) {
-                        if (startGotchaAfterWar) {
-                            currentStatusText = "WAR SELESAI • MEMULAI GOTCHA"
-                            startGotchaSession(config.copy(runMode = com.timesync.autoclicker.model.RunMode.GOTCHA))
-                        } else {
-                            stopAutomation("WAR SELESAI • T1 SPAM 00–05")
-                        }
+                        stopAutomation("WAR SELESAI • T1 SPAM 00–05")
                         return
                     }
                     // Semua tap diarahkan ke T1 yang sama; tidak ada klik T2.
@@ -252,6 +208,70 @@ class TimesyncAccessibilityService : AccessibilityService() {
             // Klik pertama tepat pada awal detik target (detik 00).
             repeatT1.run()
         }, delayUntilTarget)
+    }
+
+    /** One-shot coordinate verification: T1 once, then T2 once after configured delay. */
+    fun startTest(config: TimesyncConfig) {
+        stopAutomation("RESET TEST")
+        if (!isConfiguredTargetForeground(config)) {
+            currentStatusText = "BUKA ${config.targetApp.displayName} TERLEBIH DAHULU"
+            return
+        }
+        activeTargetPackage = config.targetApp.packageName
+        activeConfig = config
+        activeSessionToken = SystemClock.elapsedRealtime()
+        val token = activeSessionToken
+        isRunning = true
+        activeOperation = Operation.TEST
+        consecutiveFailedDispatches = 0
+        completedTapCount = 0
+        currentStatusText = "TEST • T1"
+        dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat())
+        if (config.targetApp.singleTargetDefault) {
+            handler.postDelayed({
+                if (isRunning && token == activeSessionToken) stopAutomation("TEST T1 SELESAI • T2 TIDAK TERSEDIA")
+            }, 250L)
+        } else {
+            handler.postDelayed({
+                if (!isRunning || token != activeSessionToken) return@postDelayed
+                currentStatusText = "TEST • T2"
+                dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat())
+                handler.postDelayed({
+                    if (isRunning && token == activeSessionToken) stopAutomation("TEST SELESAI • T1/T2")
+                }, 250L)
+            }, config.t1ToT2DelayMs.coerceAtLeast(30L))
+        }
+    }
+
+    /** Repeated T2-only clicks, fixed at 500 ms; independent from WAR interval. */
+    fun startSpam(config: TimesyncConfig) {
+        stopAutomation("RESET SPAM")
+        if (config.targetApp.singleTargetDefault) {
+            currentStatusText = "SPAM T2 TIDAK TERSEDIA UNTUK TARGET 1 TOMBOL"
+            return
+        }
+        if (!isConfiguredTargetForeground(config)) {
+            currentStatusText = "BUKA ${config.targetApp.displayName} TERLEBIH DAHULU"
+            return
+        }
+        activeTargetPackage = config.targetApp.packageName
+        activeConfig = config
+        activeSessionToken = SystemClock.elapsedRealtime()
+        val token = activeSessionToken
+        isRunning = true
+        activeOperation = Operation.SPAM
+        consecutiveFailedDispatches = 0
+        completedTapCount = 0
+        currentStatusText = "SPAM T2 • 500 ms"
+        val loop = object : Runnable {
+            override fun run() {
+                if (!isRunning || token != activeSessionToken || activeOperation != Operation.SPAM) return
+                if (!isTargetStillForeground()) return
+                dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat())
+                if (isRunning && token == activeSessionToken) handler.postDelayed(this, 500L)
+            }
+        }
+        loop.run()
     }
 
     private fun runWarClickLoop(config: TimesyncConfig, token: Long) {
@@ -398,12 +418,12 @@ class TimesyncAccessibilityService : AccessibilityService() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
                 if (isRunning) {
                     completedTapCount++
-                    currentStatusText = "WAR • TAP T1 SELESAI #$completedTapCount"
+                    currentStatusText = "${activeOperation.name} • TAP SELESAI #$completedTapCount"
                 }
             }
 
             override fun onCancelled(gestureDescription: GestureDescription?) {
-                if (isRunning) currentStatusText = "WAR • TAP T1 DIBATALKAN"
+                if (isRunning) currentStatusText = "${activeOperation.name} • TAP DIBATALKAN"
             }
         }, handler)
         recordGestureDispatch(accepted)
@@ -432,6 +452,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
     fun stopAutomation(reason: String = "STOPPED") {
         isRunning = false
+        activeOperation = Operation.IDLE
         activeTargetPackage = null
         activeConfig = null
         activeSessionToken = -1L
