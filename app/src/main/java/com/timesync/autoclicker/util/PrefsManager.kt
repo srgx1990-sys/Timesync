@@ -3,6 +3,7 @@ package com.timesync.autoclicker.util
 import android.content.Context
 import android.util.DisplayMetrics
 import android.view.WindowManager
+import kotlin.math.roundToInt
 import com.timesync.autoclicker.model.TargetApp
 import com.timesync.autoclicker.model.TimesyncConfig
 
@@ -40,6 +41,13 @@ object ScreenCoordinateMapper {
 
     fun overlayCenter(topLeft: Int, markerSize: Int): Int =
         topLeft + markerSize.coerceAtLeast(1) / 2
+
+    fun clampCenter(center: Int, markerSize: Int, extent: Int): Int {
+        val safeExtent = extent.coerceAtLeast(1)
+        val safeMarker = markerSize.coerceAtLeast(1).coerceAtMost(safeExtent)
+        val half = safeMarker / 2
+        return center.coerceIn(half, safeExtent - (safeMarker - half))
+    }
 }
 
 class PrefsManager(context: Context) {
@@ -47,6 +55,9 @@ class PrefsManager(context: Context) {
     private val prefs = appContext.getSharedPreferences("timesync_v3_prefs", Context.MODE_PRIVATE)
 
     private fun displaySize(): ScreenSize = ScreenCoordinateMapper.realDisplaySize(appContext)
+
+    private fun markerSizePx(): Int =
+        (46f * appContext.resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
 
     private fun normalized(
         newKey: String,
@@ -65,14 +76,19 @@ class PrefsManager(context: Context) {
         t1X: Int, t1Y: Int, t2X: Int, t2Y: Int,
         size: ScreenSize
     ) {
+        val marker = markerSizePx()
+        val safeT1X = ScreenCoordinateMapper.clampCenter(t1X, marker, size.width)
+        val safeT1Y = ScreenCoordinateMapper.clampCenter(t1Y, marker, size.height)
+        val safeT2X = ScreenCoordinateMapper.clampCenter(t2X, marker, size.width)
+        val safeT2Y = ScreenCoordinateMapper.clampCenter(t2Y, marker, size.height)
         editor
-            .putFloat("t1ScreenNormX", ScreenCoordinateMapper.normalize(t1X, size.width))
-            .putFloat("t1ScreenNormY", ScreenCoordinateMapper.normalize(t1Y, size.height))
-            .putFloat("t2ScreenNormX", ScreenCoordinateMapper.normalize(t2X, size.width))
-            .putFloat("t2ScreenNormY", ScreenCoordinateMapper.normalize(t2Y, size.height))
+            .putFloat("t1ScreenNormX", ScreenCoordinateMapper.normalize(safeT1X, size.width))
+            .putFloat("t1ScreenNormY", ScreenCoordinateMapper.normalize(safeT1Y, size.height))
+            .putFloat("t2ScreenNormX", ScreenCoordinateMapper.normalize(safeT2X, size.width))
+            .putFloat("t2ScreenNormY", ScreenCoordinateMapper.normalize(safeT2Y, size.height))
             // Keep legacy pixel keys for compatibility with older app versions.
-            .putInt("t1X", t1X).putInt("t1Y", t1Y)
-            .putInt("t2X", t2X).putInt("t2Y", t2Y)
+            .putInt("t1X", safeT1X).putInt("t1Y", safeT1Y)
+            .putInt("t2X", safeT2X).putInt("t2Y", safeT2Y)
     }
 
     fun saveConfig(config: TimesyncConfig) {
@@ -122,10 +138,18 @@ class PrefsManager(context: Context) {
             repeatIntervalMs = prefs.getLong("repeatIntervalMs", 180L),
             puzzleEnabled = prefs.getBoolean("puzzleEnabled", true),
             autoStopOnPayment = prefs.getBoolean("autoStopOnPayment", true),
-            t1X = ScreenCoordinateMapper.toPixel(t1NormX, size.width).coerceIn(1, size.width - 1),
-            t1Y = ScreenCoordinateMapper.toPixel(t1NormY, size.height).coerceIn(1, size.height - 1),
-            t2X = ScreenCoordinateMapper.toPixel(t2NormX, size.width).coerceIn(1, size.width - 1),
-            t2Y = ScreenCoordinateMapper.toPixel(t2NormY, size.height).coerceIn(1, size.height - 1),
+            t1X = ScreenCoordinateMapper.clampCenter(
+                ScreenCoordinateMapper.toPixel(t1NormX, size.width), markerSizePx(), size.width
+            ),
+            t1Y = ScreenCoordinateMapper.clampCenter(
+                ScreenCoordinateMapper.toPixel(t1NormY, size.height), markerSizePx(), size.height
+            ),
+            t2X = ScreenCoordinateMapper.clampCenter(
+                ScreenCoordinateMapper.toPixel(t2NormX, size.width), markerSizePx(), size.width
+            ),
+            t2Y = ScreenCoordinateMapper.clampCenter(
+                ScreenCoordinateMapper.toPixel(t2NormY, size.height), markerSizePx(), size.height
+            ),
             puzzleStartX = prefs.getInt("puzzleStartX", (size.width * 0.22f).toInt()).coerceIn(1, size.width - 1),
             puzzleEndX = prefs.getInt("puzzleEndX", (size.width * 0.78f).toInt()).coerceIn(1, size.width - 1),
             puzzleY = prefs.getInt("puzzleY", (size.height * 0.58f).toInt()).coerceIn(1, size.height - 1)
