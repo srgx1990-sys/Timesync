@@ -97,7 +97,7 @@ class EngineSettingsActivity : AppCompatActivity() {
 
         binding.chipGroupApp.setOnCheckedStateChangeListener { _, _ ->
             if (binding.chipShopeeLite.isChecked) {
-                binding.etRepeatInterval.setText("180")
+                binding.etRepeatInterval.setText("100")
             }
             updateModeHints()
         }
@@ -166,7 +166,7 @@ class EngineSettingsActivity : AppCompatActivity() {
             clockOffsetMs = TimeSyncManager.lockedOffsetMs,
             t1CorrectionMs = binding.etT1Correction.text?.toString()?.toLongOrNull() ?: -35L,
             t1ToT2DelayMs = binding.etT1ToT2Delay.text?.toString()?.toLongOrNull() ?: 120L,
-            repeatIntervalMs = binding.etRepeatInterval.text?.toString()?.toLongOrNull() ?: 180L,
+            repeatIntervalMs = (binding.etRepeatInterval.text?.toString()?.toLongOrNull() ?: 100L).coerceIn(50L, 1_000L),
             puzzleEnabled = binding.cbShopeePuzzle.isChecked,
             autoStopOnPayment = true
         )
@@ -175,7 +175,7 @@ class EngineSettingsActivity : AppCompatActivity() {
     private fun updateModeHints() {
         binding.tvAppModeHint.text = when {
             binding.chipShopeeLite.isChecked ->
-                "Shopee Lite aktif: mode 1 target utama (T1 ORDER) dengan interval default 180 ms."
+                "Shopee Lite aktif: mode 1 target utama (T1 ORDER) dengan interval default 100 ms."
             binding.chipShopee.isChecked ->
                 "Shopee aktif: mode multi-target (T1 → T2) dengan jeda terkalibrasi."
             else ->
