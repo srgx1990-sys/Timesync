@@ -448,10 +448,32 @@ class OverlayHudService : Service() {
      */
     private fun resolveMarkerCenter(marker: String, fallbackX: Float, fallbackY: Float): Pair<Float, Float> {
         val view = if (marker == "T1") markerT1View else markerT2View
-        if (view == null || view.width <= 0 || view.height <= 0) return fallbackX to fallbackY
+
+        // syncWarUiState() deliberately hides target markers as soon as any
+        // automation starts, including TEST. A GONE view is not a reliable
+        // source of screen coordinates: some Android/OEM layouts report its
+        // detached/empty position rather than the last visible marker bounds.
+        // In that state use the persisted screen-space center supplied by the
+        // config. Only read live bounds while the marker is actually visible.
+        if (view == null || !view.isShown ||
+            view.visibility != View.VISIBLE || view.width <= 0 || view.height <= 0
+        ) {
+            return fallbackX to fallbackY
+        }
+
         val location = IntArray(2)
         view.getLocationOnScreen(location)
-        return (location[0] + view.width / 2f) to (location[1] + view.height / 2f)
+        val centerX = location[0] + view.width / 2f
+        val centerY = location[1] + view.height / 2f
+
+        // Reject invalid live bounds instead of injecting a tap at (0, 0).
+        if (centerX < 0f || centerY < 0f ||
+            centerX >= resources.displayMetrics.widthPixels ||
+            centerY >= resources.displayMetrics.heightPixels
+        ) {
+            return fallbackX to fallbackY
+        }
+        return centerX to centerY
     }
 
     /**
