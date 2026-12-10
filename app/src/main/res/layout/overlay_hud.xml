@@ -107,7 +107,7 @@
             android:backgroundTint="#D29922"
             android:minWidth="0dp"
             android:paddingHorizontal="4dp"
-            android:text="Gotcha!"
+            android:text="SPAM"
             android:textColor="#FFFFFF"
             android:textSize="10sp" />
 
@@ -119,7 +119,7 @@
             android:backgroundTint="#2EA043"
             android:minWidth="0dp"
             android:paddingHorizontal="4dp"
-            android:text="Gasss!"
+            android:text="WAR"
             android:textColor="#FFFFFF"
             android:textSize="10sp"
             android:textStyle="bold" />
