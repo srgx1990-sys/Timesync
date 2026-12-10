@@ -157,6 +157,8 @@ class PrefsManager(context: Context) {
 
     fun updateCoordinates(t1X: Int, t1Y: Int, t2X: Int, t2Y: Int) {
         val size = displaySize()
-        saveNormalizedCoordinates(prefs.edit(), t1X, t1Y, t2X, t2Y, size).apply()
+        val editor = prefs.edit()
+        saveNormalizedCoordinates(editor, t1X, t1Y, t2X, t2Y, size)
+        editor.apply()
     }
 }
