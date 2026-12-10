@@ -484,11 +484,8 @@ class TimesyncAccessibilityService : AccessibilityService() {
         }
         if (!guardBeforeGesture()) return
 
-        val path = Path().apply {
-            moveTo(tap.x, tap.y)
-            // An explicit zero-distance segment makes the tap stroke non-empty.
-            lineTo(tap.x, tap.y)
-        }
+        // Android defines a zero-length stroke (moveTo only) as a stationary tap.
+        val path = Path().apply { moveTo(tap.x, tap.y) }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0L, 60L))
             .build()
