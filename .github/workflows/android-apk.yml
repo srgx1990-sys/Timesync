@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - v3-complete
+      - integration-war-test-spam-500ms
   workflow_dispatch:
 
 permissions:
