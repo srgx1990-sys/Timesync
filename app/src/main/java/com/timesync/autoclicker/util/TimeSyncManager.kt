@@ -17,7 +17,7 @@ import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.abs
 
-/** Shared WIB clock. Time.is is the manual comparison reference; independent BMKG, Cloudflare, and NIST NTP sources are cross-checked before WAR. */
+/** Shared WIB clock. NTP quorum uses independent pool, Google, Cloudflare, Microsoft, and NIST sources; time.is remains the comparison reference. */
 object TimeSyncManager {
     const val COMPARISON_REFERENCE_URL = "https://time.is/id/Indonesia"
     private val ntpHosts = listOf("id.pool.ntp.org", "time.google.com", "time.cloudflare.com", "time.windows.com", "time.nist.gov")
@@ -97,7 +97,7 @@ object TimeSyncManager {
         return targetEpochMs
     }
 
-    suspend fun syncWithBmkgNtp(context: Context? = null): Result<Long> = withContext(Dispatchers.IO) {
+    suspend fun syncWithNtpQuorum(context: Context? = null): Result<Long> = withContext(Dispatchers.IO) {
         runCatching {
             // Query three independent providers. Retries improve resilience but do not
             // count as independent votes: quorum is based on distinct provider hosts.
