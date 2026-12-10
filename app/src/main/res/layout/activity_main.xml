@@ -184,7 +184,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:checked="true"
-                    android:text="Aktifkan Pengaman Puzzle Shopee (STOP TOTAL)"
+                    android:text="Aktifkan Pengaman Puzzle Shopee &amp; Shopee Lite (STOP TOTAL)"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp" />
 
@@ -192,7 +192,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:paddingStart="32dp"
-                    android:text="Hanya untuk aplikasi Shopee (bukan Shopee Lite). Jika indikasi puzzle atau verifikasi terdeteksi, seluruh aksi otomatis dihentikan. CAPTCHA diselesaikan manual."
+                    android:text="Berlaku untuk aplikasi Shopee dan Shopee Lite. Jika indikasi puzzle atau verifikasi terdeteksi, seluruh aksi otomatis dihentikan. CAPTCHA diselesaikan manual."
                     android:textColor="@color/text_secondary"
                     android:textSize="11sp" />
 
