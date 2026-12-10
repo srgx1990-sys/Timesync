@@ -7,6 +7,8 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import com.timesync.app.overlay.FloatingOverlayManager
 import com.timesync.app.time.MonotonicTimeSync
