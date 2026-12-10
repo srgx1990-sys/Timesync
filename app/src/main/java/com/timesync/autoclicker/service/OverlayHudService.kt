@@ -36,9 +36,12 @@ class OverlayHudService : Service() {
         @Volatile private var activeInstance: OverlayHudService? = null
 
         /** Temporarily lets synthetic taps pass through every Timesync overlay window. */
-        fun setGesturePassThrough(enabled: Boolean) {
-            activeInstance?.setGesturePassThroughInternal(enabled)
-        }
+        fun setGesturePassThrough(enabled: Boolean): Boolean =
+            activeInstance?.setGesturePassThroughInternal(enabled) ?: true
+
+        /** Uses the live marker center so the gesture and visible target cannot drift apart. */
+        fun resolveTargetCenter(marker: String, fallbackX: Float, fallbackY: Float): Pair<Float, Float> =
+            activeInstance?.resolveMarkerCenter(marker, fallbackX, fallbackY) ?: (fallbackX to fallbackY)
     }
 
     private var gesturePassThroughEnabled = false
@@ -443,24 +446,58 @@ class OverlayHudService : Service() {
      * is being injected, they must not consume the same coordinate before the
      * underlying foreground app receives it.
      */
-    private fun setGesturePassThroughInternal(enabled: Boolean) {
-        if (gesturePassThroughEnabled == enabled || !::windowManager.isInitialized) return
-        gesturePassThroughEnabled = enabled
+    private fun resolveMarkerCenter(marker: String, fallbackX: Float, fallbackY: Float): Pair<Float, Float> {
+        val view = if (marker == "T1") markerT1View else markerT2View
+        if (view == null || view.width <= 0 || view.height <= 0) return fallbackX to fallbackY
+        val location = IntArray(2)
+        view.getLocationOnScreen(location)
+        return (location[0] + view.width / 2f) to (location[1] + view.height / 2f)
+    }
+
+    /**
+     * Updates all overlay windows atomically from the engine point of view.
+     * Previous flags/alpha are restored if even one WindowManager update fails.
+     */
+    private fun setGesturePassThroughInternal(enabled: Boolean): Boolean {
+        if (!::windowManager.isInitialized) return false
+        if (gesturePassThroughEnabled == enabled) return true
         val flag = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        data class PreviousState(
+            val view: View,
+            val params: WindowManager.LayoutParams,
+            val flags: Int,
+            val alpha: Float
+        )
+        val changed = mutableListOf<PreviousState>()
 
         fun update(view: View?, params: WindowManager.LayoutParams) {
             if (view == null) return
+            changed.add(PreviousState(view, params, params.flags, params.alpha))
             params.flags = if (enabled) params.flags or flag else params.flags and flag.inv()
-            // Android 12+ may block touches passing through an opaque untrusted
-            // overlay. Make the window fully transparent for this short tap.
+            // Android 12+ permits pass-through for a fully transparent overlay.
             params.alpha = if (enabled) 0f else 1f
-            runCatching { windowManager.updateViewLayout(view, params) }
+            windowManager.updateViewLayout(view, params)
         }
 
-        if (::hudParams.isInitialized) update(hudView, hudParams)
-        if (::miniButtonParams.isInitialized) update(miniButtonView, miniButtonParams)
-        if (::t1Params.isInitialized) update(markerT1View, t1Params)
-        if (::t2Params.isInitialized) update(markerT2View, t2Params)
+        return try {
+            if (::hudParams.isInitialized) update(hudView, hudParams)
+            if (::miniButtonParams.isInitialized) update(miniButtonView, miniButtonParams)
+            if (::t1Params.isInitialized) update(markerT1View, t1Params)
+            if (::t2Params.isInitialized) update(markerT2View, t2Params)
+            gesturePassThroughEnabled = enabled
+            true
+        } catch (error: Exception) {
+            changed.asReversed().forEach { previous ->
+                previous.params.flags = previous.flags
+                previous.params.alpha = previous.alpha
+                runCatching { windowManager.updateViewLayout(previous.view, previous.params) }
+            }
+            gesturePassThroughEnabled = !enabled
+            TimesyncAccessibilityService.publishExternalStatus(
+                "OVERLAY UPDATE GAGAL • ${error.javaClass.simpleName}"
+            )
+            false
+        }
     }
 
     private fun currentStatusForNotification(message: String) {
