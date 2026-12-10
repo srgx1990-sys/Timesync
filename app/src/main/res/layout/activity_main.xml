@@ -123,7 +123,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="APLIKASI TARGET &amp; MODE AUTOMASI"
+                    android:text="APLIKASI TARGET"
                     android:textColor="@color/text_secondary"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -168,36 +168,12 @@
                     android:textColor="@color/accent_cyan"
                     android:textSize="12sp" />
 
-                <com.google.android.material.chip.ChipGroup
-                    android:id="@+id/chipGroupMode"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    app:selectionRequired="true"
-                    app:singleSelection="true">
-
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/chipModeWar"
-                        style="@style/Widget.Material3.Chip.Filter"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:checked="true"
-                        android:text="Mode WAR" />
-
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/chipModeGotcha"
-                        style="@style/Widget.Material3.Chip.Filter"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="WAR + GOTCHA" />
-                </com.google.android.material.chip.ChipGroup>
-
                 <TextView
                     android:id="@+id/tvRunModeInfo"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="Mode WAR: Tembak tepat di jam target WIB dengan koreksi presisi."
+                    android:text="Mode WAR manual; Test dan SPAM T2 adalah operasi terpisah."
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
 
@@ -216,7 +192,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:paddingStart="32dp"
-                    android:text="Hanya untuk aplikasi Shopee (bukan Shopee Lite). Jika indikasi puzzle atau verifikasi terdeteksi, seluruh aksi WAR/GOTCHA dihentikan. CAPTCHA diselesaikan manual."
+                    android:text="Hanya untuk aplikasi Shopee (bukan Shopee Lite). Jika indikasi puzzle atau verifikasi terdeteksi, seluruh aksi otomatis dihentikan. CAPTCHA diselesaikan manual."
                     android:textColor="@color/text_secondary"
                     android:textSize="11sp" />
 
@@ -360,45 +336,21 @@
                     </com.google.android.material.textfield.TextInputLayout>
                 </LinearLayout>
 
-                <!-- Row Interval WAR & Gotcha Max -->
-                <LinearLayout
+                <!-- Interval WAR only; SPAM has a fixed 500 ms interval. -->
+                <com.google.android.material.textfield.TextInputLayout
+                    style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:orientation="horizontal">
+                    android:hint="Interval WAR (ms)">
 
-                    <com.google.android.material.textfield.TextInputLayout
-                        style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
-                        android:layout_width="0dp"
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/etRepeatInterval"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:hint="Interval WAR (ms)">
-
-                        <com.google.android.material.textfield.TextInputEditText
-                            android:id="@+id/etRepeatInterval"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:inputType="number"
-                            android:text="180" />
-                    </com.google.android.material.textfield.TextInputLayout>
-
-                    <com.google.android.material.textfield.TextInputLayout
-                        style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
-                        android:hint="Auto-Stop Gotcha (mnt)">
-
-                        <com.google.android.material.textfield.TextInputEditText
-                            android:id="@+id/etGotchaMinutes"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:inputType="number"
-                            android:text="10" />
-                    </com.google.android.material.textfield.TextInputLayout>
-                </LinearLayout>
+                        android:inputType="number"
+                        android:text="180" />
+                </com.google.android.material.textfield.TextInputLayout>
 
                 <TextView
                     android:id="@+id/tvCoordinatesStatus"
