@@ -556,7 +556,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         if (!accepted) {
             gestureInFlight = false
             OverlayHudService.setGesturePassThrough(false)
-            stopAutomation("AUTO-STOP: ANDROID MENOLAK GESTURE $marker @${tapX.toInt()},${tapY.toInt()}")
+            stopAutomation("AUTO-STOP: ANDROID MENOLAK GESTURE ${tap.marker} @${tapX.toInt()},${tapY.toInt()}")
             return
         }
 
