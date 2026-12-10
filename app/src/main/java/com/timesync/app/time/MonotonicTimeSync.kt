@@ -1,11 +1,6 @@
 package com.timesync.app.time
 
 import android.os.SystemClock
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
@@ -264,78 +259,5 @@ class MonotonicTimeSync(
             timeZone = TimeZone.getTimeZone("GMT")
         }
         return runCatching { parser.parse(dateHeader)?.time }.getOrNull()
-    }
-}
-
-data class DispatchPlan(
-    val targetPackage: String,
-    val targetEpochMs: Long,
-    val clockOffsetMs: Long,
-    val t1CorrectionMs: Long,
-    val warTriggerMonotonicMs: Long,
-    val baseX: Float,
-    val baseY: Float,
-    val gotchaMinIntervalMs: Long = 180L,
-    val gotchaMaxIntervalMs: Long = 320L,
-    val maxDurationMs: Long = 600_000L // 10 menit
-)
-
-class PreWarmer(
-    private val timeSync: MonotonicTimeSync,
-    private val scope: CoroutineScope
-) {
-    private var prewarmJob: Job? = null
-
-    fun startPreWarm(
-        targetPackage: String,
-        targetEpochMs: Long,
-        t1CorrectionMs: Long,
-        t1X: Float,
-        t1Y: Float,
-        onPrewarmTick: (secondsRemaining: Long, plan: DispatchPlan) -> Unit,
-        onPlanReady: (DispatchPlan) -> Unit
-    ) {
-        prewarmJob?.cancel()
-        prewarmJob = scope.launch {
-            while (isActive) {
-                val remainingMs = targetEpochMs - timeSync.currentWibEpochMs()
-                val remainingSec = remainingMs / 1000L
-
-                if (remainingMs <= 5_000L) {
-                    val snap = timeSync.snapshot()
-                    if (!snap.isHealthy || !snap.isLocked) {
-                        timeSync.syncFromTimeIs()
-                    }
-                    val currentOffset = timeSync.snapshot().clockOffsetMs
-                    val adjustedTargetWibMs = targetEpochMs - currentOffset - t1CorrectionMs
-                    val deltaFromNowMs = adjustedTargetWibMs - timeSync.currentWibEpochMs()
-                    val triggerMonotonicMs = SystemClock.elapsedRealtime() + deltaFromNowMs
-
-                    val plan = DispatchPlan(
-                        targetPackage = targetPackage,
-                        targetEpochMs = targetEpochMs,
-                        clockOffsetMs = currentOffset,
-                        t1CorrectionMs = t1CorrectionMs,
-                        warTriggerMonotonicMs = triggerMonotonicMs,
-                        baseX = t1X,
-                        baseY = t1Y
-                    )
-
-                    if (remainingSec in 1L..5L) {
-                        onPrewarmTick(remainingSec, plan)
-                    }
-                    if (remainingMs <= 1_000L) {
-                        onPlanReady(plan)
-                        break
-                    }
-                }
-                delay(50L)
-            }
-        }
-    }
-
-    fun stop() {
-        prewarmJob?.cancel()
-        prewarmJob = null
     }
 }
