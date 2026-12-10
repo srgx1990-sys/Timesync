@@ -523,13 +523,13 @@ class TimesyncAccessibilityService : AccessibilityService() {
                         consecutiveFailedDispatches++
                         currentStatusText =
                             "${activeOperation.name} • ANDROID CALLBACK CANCELLED @${tapX.toInt()},${tapY.toInt()}"
-                        if (consecutiveFailedDispatches >= 4) {
-                            stopAutomation("AUTO-STOP: 4 GESTURE DIBATALKAN")
-                        }
+                        stopAutomation("AUTO-STOP: ANDROID MEMBATALKAN GESTURE ${tap.marker}")
                     }
                     if (!overlayRestored && isRunning) {
                         stopAutomation("AUTO-STOP: OVERLAY GAGAL DIPULIHKAN")
-                    } else if (isRunning) {
+                    } else if (completed && isRunning) {
+                        // Continue to T2 / next interval only after Android confirms
+                        // the gesture sequence completed. Cancellation is a hard stop.
                         tap.onFinished?.invoke()
                     }
                 }
