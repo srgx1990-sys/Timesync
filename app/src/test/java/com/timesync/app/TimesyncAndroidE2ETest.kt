@@ -27,8 +27,8 @@ class TimesyncCoreTest {
     @Test
     fun `universal TEST does not enforce selected target package`() {
         assertFalse(TimesyncAccessibilityService.shouldEnforceTargetPackage("TEST"))
+        assertFalse(TimesyncAccessibilityService.shouldEnforceTargetPackage("SPAM"))
         assertTrue(TimesyncAccessibilityService.shouldEnforceTargetPackage("WAR"))
-        assertTrue(TimesyncAccessibilityService.shouldEnforceTargetPackage("SPAM"))
         assertTrue(TimesyncAccessibilityService.shouldEnforceTargetPackage("IDLE"))
     }
 
