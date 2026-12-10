@@ -1,7 +1,6 @@
 package com.timesync.autoclicker.util
 
 import android.content.Context
-import com.timesync.autoclicker.model.RunMode
 import com.timesync.autoclicker.model.TargetApp
 import com.timesync.autoclicker.model.TimesyncConfig
 
@@ -12,13 +11,11 @@ class PrefsManager(context: Context) {
     fun saveConfig(config: TimesyncConfig) {
         prefs.edit()
             .putString("targetApp", config.targetApp.name)
-            .putString("runMode", config.runMode.name)
             .putString("targetTimeText", config.targetTimeText)
             .putLong("clockOffsetMs", config.clockOffsetMs)
             .putLong("t1CorrectionMs", config.t1CorrectionMs)
             .putLong("t1ToT2DelayMs", config.t1ToT2DelayMs)
             .putLong("repeatIntervalMs", config.repeatIntervalMs)
-            .putInt("gotchaMaxMinutes", config.gotchaMaxMinutes)
             .putBoolean("puzzleEnabled", config.puzzleEnabled)
             .putBoolean("autoStopOnPayment", config.autoStopOnPayment)
             .putInt("t1X", config.t1X)
@@ -33,22 +30,18 @@ class PrefsManager(context: Context) {
 
     fun loadConfig(): TimesyncConfig {
         val appName = prefs.getString("targetApp", TargetApp.SHOPEE_LITE.name) ?: TargetApp.SHOPEE_LITE.name
-        val modeName = prefs.getString("runMode", RunMode.WAR.name) ?: RunMode.WAR.name
         val targetApp = runCatching { TargetApp.valueOf(appName) }.getOrDefault(TargetApp.SHOPEE_LITE)
-        val runMode = runCatching { RunMode.valueOf(modeName) }.getOrDefault(RunMode.WAR)
 
         val metrics = contextMetrics()
         val screenWidth = metrics.first
         val screenHeight = metrics.second
         return TimesyncConfig(
             targetApp = targetApp,
-            runMode = runMode,
             targetTimeText = prefs.getString("targetTimeText", "12:00:00:000") ?: "12:00:00:000",
             clockOffsetMs = prefs.getLong("clockOffsetMs", 0L),
             t1CorrectionMs = prefs.getLong("t1CorrectionMs", -35L),
             t1ToT2DelayMs = prefs.getLong("t1ToT2DelayMs", 120L),
             repeatIntervalMs = prefs.getLong("repeatIntervalMs", 180L),
-            gotchaMaxMinutes = prefs.getInt("gotchaMaxMinutes", 10),
             puzzleEnabled = prefs.getBoolean("puzzleEnabled", true),
             autoStopOnPayment = prefs.getBoolean("autoStopOnPayment", true),
             t1X = prefs.getInt("t1X", (screenWidth * 0.50f).toInt()).coerceIn(1, screenWidth - 1),
