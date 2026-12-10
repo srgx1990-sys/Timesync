@@ -257,6 +257,9 @@ class OverlayHudService : Service() {
             saveCurrentMarkerCoordinates()
         }
         windowManager.addView(markerT1View, t1Params)
+        // After WindowManager lays out the overlay, reconcile its actual on-screen
+        // origin with the absolute display coordinates persisted by PrefsManager.
+        markerT1View?.post { restoreStoredMarkerCoordinates() }
 
         // 3. Marker T2 (disembunyikan selama sesi WAR aktif)
         if (!config.targetApp.singleTargetDefault) {
@@ -280,6 +283,7 @@ class OverlayHudService : Service() {
                 saveCurrentMarkerCoordinates()
             }
             windowManager.addView(markerT2View, t2Params)
+            markerT2View?.post { restoreStoredMarkerCoordinates() }
         }
         syncWarUiState()
     }
@@ -318,19 +322,32 @@ class OverlayHudService : Service() {
     private fun restoreStoredMarkerCoordinates() {
         if (!::t1Params.isInitialized) return
         val config = prefsManager.loadConfig()
-        val screen = ScreenCoordinateMapper.realDisplaySize(this)
         val markerSize = dpToPx(46)
         t1Params.width = markerSize
         t1Params.height = markerSize
-        t1Params.x = ScreenCoordinateMapper.overlayTopLeft(config.t1X, markerSize, screen.width)
-        t1Params.y = ScreenCoordinateMapper.overlayTopLeft(config.t1Y, markerSize, screen.height)
-        markerT1View?.let { runCatching { windowManager.updateViewLayout(it, t1Params) } }
+        markerT1View?.let { view ->
+            // getLocationOnScreen() exposes the actual screen origin of this overlay
+            // window, including OEM-specific status/navigation inset behavior.
+            val location = IntArray(2)
+            view.getLocationOnScreen(location)
+            val windowOffsetX = location[0] - t1Params.x
+            val windowOffsetY = location[1] - t1Params.y
+            t1Params.x = config.t1X - markerSize / 2 - windowOffsetX
+            t1Params.y = config.t1Y - markerSize / 2 - windowOffsetY
+            runCatching { windowManager.updateViewLayout(view, t1Params) }
+        }
         if (::t2Params.isInitialized) {
             t2Params.width = markerSize
             t2Params.height = markerSize
-            t2Params.x = ScreenCoordinateMapper.overlayTopLeft(config.t2X, markerSize, screen.width)
-            t2Params.y = ScreenCoordinateMapper.overlayTopLeft(config.t2Y, markerSize, screen.height)
-            markerT2View?.let { runCatching { windowManager.updateViewLayout(it, t2Params) } }
+            markerT2View?.let { view ->
+                val location = IntArray(2)
+                view.getLocationOnScreen(location)
+                val windowOffsetX = location[0] - t2Params.x
+                val windowOffsetY = location[1] - t2Params.y
+                t2Params.x = config.t2X - markerSize / 2 - windowOffsetX
+                t2Params.y = config.t2Y - markerSize / 2 - windowOffsetY
+                runCatching { windowManager.updateViewLayout(view, t2Params) }
+            }
         }
     }
 
@@ -421,14 +438,20 @@ class OverlayHudService : Service() {
     }
 
     private fun saveCurrentMarkerCoordinates() {
-        val t1CenterX = ScreenCoordinateMapper.overlayCenter(t1Params.x, t1Params.width)
-        val t1CenterY = ScreenCoordinateMapper.overlayCenter(t1Params.y, t1Params.height)
+        // Persist the marker's real screen-space center, not WindowManager's
+        // local x/y. The latter can have OEM/system-bar offsets.
+        fun screenCenter(view: View?, fallbackX: Int, fallbackY: Int, width: Int, height: Int): Pair<Int, Int> {
+            if (view == null) return fallbackX to fallbackY
+            val location = IntArray(2)
+            view.getLocationOnScreen(location)
+            return (location[0] + width / 2) to (location[1] + height / 2)
+        }
         val current = prefsManager.loadConfig()
-        val t2CenterX = if (::t2Params.isInitialized)
-            ScreenCoordinateMapper.overlayCenter(t2Params.x, t2Params.width) else current.t2X
-        val t2CenterY = if (::t2Params.isInitialized)
-            ScreenCoordinateMapper.overlayCenter(t2Params.y, t2Params.height) else current.t2Y
-        prefsManager.updateCoordinates(t1CenterX, t1CenterY, t2CenterX, t2CenterY)
+        val t1 = screenCenter(markerT1View, current.t1X, current.t1Y, t1Params.width, t1Params.height)
+        val t2 = if (::t2Params.isInitialized) {
+            screenCenter(markerT2View, current.t2X, current.t2Y, t2Params.width, t2Params.height)
+        } else current.t2X to current.t2Y
+        prefsManager.updateCoordinates(t1.first, t1.second, t2.first, t2.second)
     }
 
     private fun attachDragListener(
