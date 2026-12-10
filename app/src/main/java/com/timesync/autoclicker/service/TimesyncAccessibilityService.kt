@@ -354,10 +354,28 @@ class TimesyncAccessibilityService : AccessibilityService() {
         val screenText = visibleText.toString()
         val hasStrongPaymentMarker = strongPaymentScreenMarkers.any { screenText.contains(it) }
         val supportingMarkerCount = supportingPaymentScreenMarkers.count { screenText.contains(it) }
+
+        // Legacy Shopee payment destination shown in the user's screenshot:
+        // the payment WebView may fail to load and show this error page instead
+        // of the usual payment instructions. Treat it as payment reached only
+        // when the distinctive message and its page/action labels appear together.
+        val hasLegacyShopeePaymentErrorTitle = screenText.contains("terjadi kesalahan")
+        val hasLegacyShopeePaymentErrorMessage =
+            screenText.contains("maaf terjadi kesalahan saat memuat halaman ini")
+        val hasReloadAction = screenText.contains("muat ulang")
+        val hasReportAction = screenText.contains("laporkan masalah ini")
+        val isLegacyShopeePaymentErrorPage =
+            isShopeePackage(root.packageName?.toString()) &&
+                hasLegacyShopeePaymentErrorTitle &&
+                hasLegacyShopeePaymentErrorMessage &&
+                (hasReloadAction || hasReportAction)
+
         // A single high-confidence payment instruction stops immediately;
-        // generic checkout/payment labels need at least two supporting signals.
+        // generic checkout/payment labels need at least two signals.
         // "Buat Pesanan" or price text alone never triggers STOP.
-        return hasStrongPaymentMarker || supportingMarkerCount >= 2
+        return hasStrongPaymentMarker ||
+            supportingMarkerCount >= 2 ||
+            isLegacyShopeePaymentErrorPage
     }
 
     /**
