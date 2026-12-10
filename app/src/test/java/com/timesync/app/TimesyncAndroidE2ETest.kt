@@ -3,7 +3,6 @@ package com.timesync.autoclicker
 import android.content.Context
 import android.view.accessibility.AccessibilityNodeInfo
 import com.timesync.autoclicker.engine.PuzzleSolverEngine
-import com.timesync.autoclicker.model.RunMode
 import com.timesync.autoclicker.model.TargetApp
 import com.timesync.autoclicker.model.TimesyncConfig
 import com.timesync.autoclicker.util.PrefsManager
@@ -89,11 +88,9 @@ class TimesyncCoreTest {
         val prefs = PrefsManager(context)
         val expected = TimesyncConfig(
             targetApp = TargetApp.SHOPEE,
-            runMode = RunMode.GOTCHA,
             targetTimeText = "19:30:05:125",
             t1CorrectionMs = -42L,
             t1ToT2DelayMs = 140L,
-            gotchaMaxMinutes = 7,
             puzzleEnabled = true,
             autoStopOnPayment = true
         )
@@ -101,11 +98,9 @@ class TimesyncCoreTest {
         prefs.saveConfig(expected)
         val actual = prefs.loadConfig()
         assertEquals(expected.targetApp, actual.targetApp)
-        assertEquals(expected.runMode, actual.runMode)
         assertEquals(expected.targetTimeText, actual.targetTimeText)
         assertEquals(expected.t1CorrectionMs, actual.t1CorrectionMs)
         assertEquals(expected.t1ToT2DelayMs, actual.t1ToT2DelayMs)
-        assertEquals(expected.gotchaMaxMinutes, actual.gotchaMaxMinutes)
         assertTrue(actual.puzzleEnabled)
         assertTrue(actual.autoStopOnPayment)
     }
