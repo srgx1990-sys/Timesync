@@ -111,6 +111,7 @@ class TimesyncCoreTest {
         assertEquals(expected.targetTimeText, actual.targetTimeText)
         assertEquals(expected.t1CorrectionMs, actual.t1CorrectionMs)
         assertEquals(expected.t1ToT2DelayMs, actual.t1ToT2DelayMs)
+        assertEquals(100L, actual.repeatIntervalMs)
         assertTrue(actual.puzzleEnabled)
         assertTrue(actual.autoStopOnPayment)
     }
@@ -178,8 +179,9 @@ class TimesyncCoreTest {
     fun `WAR delay and repeat interval respect safe minimums`() {
         assertEquals(30L, com.timesync.autoclicker.service.WarTapPlan.normalizedT1ToT2Delay(0L))
         assertEquals(120L, com.timesync.autoclicker.service.WarTapPlan.normalizedT1ToT2Delay(120L))
-        assertEquals(80L, com.timesync.autoclicker.service.WarTapPlan.normalizedRepeatInterval(20L))
+        assertEquals(50L, com.timesync.autoclicker.service.WarTapPlan.normalizedRepeatInterval(20L))
         assertEquals(250L, com.timesync.autoclicker.service.WarTapPlan.normalizedRepeatInterval(250L))
+        assertEquals(1_000L, com.timesync.autoclicker.service.WarTapPlan.normalizedRepeatInterval(5_000L))
     }
 
 }
