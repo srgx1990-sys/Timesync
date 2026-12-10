@@ -37,7 +37,7 @@ class OverlayHudService : Service() {
 
         /** Temporarily lets synthetic taps pass through every Timesync overlay window. */
         fun setGesturePassThrough(enabled: Boolean): Boolean =
-            activeInstance?.setGesturePassThroughInternal(enabled) ?: true
+            activeInstance?.setGesturePassThroughInternal(enabled) ?: false
 
         /** Uses the live marker center so the gesture and visible target cannot drift apart. */
         fun resolveTargetCenter(marker: String, fallbackX: Float, fallbackY: Float): Pair<Float, Float> =
@@ -45,6 +45,7 @@ class OverlayHudService : Service() {
     }
 
     private var gesturePassThroughEnabled = false
+    @Volatile private var overlaysReady = false
     private lateinit var windowManager: WindowManager
     private lateinit var prefsManager: PrefsManager
     private var hudView: View? = null
@@ -95,6 +96,7 @@ class OverlayHudService : Service() {
         }
         try {
             setupOverlays()
+            overlaysReady = true
             handler.post(clockTicker)
         } catch (_: SecurityException) {
             removeOverlays()
@@ -482,6 +484,7 @@ class OverlayHudService : Service() {
      */
     private fun setGesturePassThroughInternal(enabled: Boolean): Boolean {
         if (!::windowManager.isInitialized) return false
+        if (!overlaysReady) return !enabled
         if (gesturePassThroughEnabled == enabled) return true
         val flag = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         data class PreviousState(
@@ -604,6 +607,7 @@ class OverlayHudService : Service() {
     }
 
     private fun removeOverlays() {
+        overlaysReady = false
         hudView?.let { runCatching { windowManager.removeView(it) } }
         markerT1View?.let { runCatching { windowManager.removeView(it) } }
         markerT2View?.let { runCatching { windowManager.removeView(it) } }
