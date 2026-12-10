@@ -57,7 +57,7 @@ class PrefsManager(context: Context) {
     private fun displaySize(): ScreenSize = ScreenCoordinateMapper.realDisplaySize(appContext)
 
     private fun markerSizePx(): Int =
-        (46f * appContext.resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
+        (46f * appContext.resources.displayMetrics.density).toInt().coerceAtLeast(1)
 
     private fun normalized(
         newKey: String,
