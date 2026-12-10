@@ -490,6 +490,9 @@ class TimesyncAccessibilityService : AccessibilityService() {
             .addStroke(GestureDescription.StrokeDescription(path, 0L, 60L))
             .build()
 
+        // Overlay markers/HUD can otherwise receive the injected touch instead
+        // of the foreground app when a target overlaps an overlay window.
+        OverlayHudService.setGesturePassThrough(true)
         gestureInFlight = true
         val gestureId = ++nextGestureId
         activeGestureId = gestureId
@@ -498,6 +501,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
                 // Ignore a late callback from a session that has already stopped/reset.
                 if (activeGestureId != gestureId) return
                 gestureInFlight = false
+                OverlayHudService.setGesturePassThrough(false)
                 if (tap.sessionToken == activeSessionToken && isRunning) {
                     if (completed) {
                         completedTapCount++
@@ -524,6 +528,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         recordGestureDispatch(accepted)
         if (!accepted) {
             gestureInFlight = false
+            OverlayHudService.setGesturePassThrough(false)
             if (tap.sessionToken == activeSessionToken && isRunning) {
                 tap.onFinished?.invoke()
             }
@@ -565,6 +570,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         // callback so it cannot block or overwrite the next session.
         activeGestureId = ++nextGestureId
         gestureInFlight = false
+        OverlayHudService.setGesturePassThrough(false)
         currentStatusText = reason
     }
 
