@@ -451,6 +451,9 @@ class OverlayHudService : Service() {
         fun update(view: View?, params: WindowManager.LayoutParams) {
             if (view == null) return
             params.flags = if (enabled) params.flags or flag else params.flags and flag.inv()
+            // Android 12+ may block touches passing through an opaque untrusted
+            // overlay. Make the window fully transparent for this short tap.
+            params.alpha = if (enabled) 0f else 1f
             runCatching { windowManager.updateViewLayout(view, params) }
         }
 
