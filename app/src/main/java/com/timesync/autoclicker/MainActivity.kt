@@ -10,7 +10,6 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.timesync.autoclicker.databinding.ActivityMainBinding
-import com.timesync.autoclicker.model.RunMode
 import com.timesync.autoclicker.model.TargetApp
 import com.timesync.autoclicker.model.TimesyncConfig
 import com.timesync.autoclicker.service.OverlayHudService
@@ -63,12 +62,6 @@ class MainActivity : AppCompatActivity() {
             TargetApp.TOKOPEDIA -> binding.chipTokopedia.isChecked = true
         }
 
-        if (config.runMode == RunMode.GOTCHA) {
-            binding.chipModeGotcha.isChecked = true
-        } else {
-            binding.chipModeWar.isChecked = true
-        }
-
         binding.cbShopeePuzzle.isChecked = config.puzzleEnabled
         binding.cbAutoStopPayment.isChecked = true
         binding.cbAutoStopPayment.isEnabled = false
@@ -76,7 +69,6 @@ class MainActivity : AppCompatActivity() {
         binding.etT1Correction.setText(config.t1CorrectionMs.toString())
         binding.etT1ToT2Delay.setText(config.t1ToT2DelayMs.toString())
         binding.etRepeatInterval.setText(config.repeatIntervalMs.toString())
-        binding.etGotchaMinutes.setText(config.gotchaMaxMinutes.toString())
 
         updateOffsetBadges(config.clockOffsetMs)
         updateModeHints()
@@ -107,10 +99,6 @@ class MainActivity : AppCompatActivity() {
             if (binding.chipShopeeLite.isChecked) {
                 binding.etRepeatInterval.setText("180")
             }
-            updateModeHints()
-        }
-
-        binding.chipGroupMode.setOnCheckedStateChangeListener { _, _ ->
             updateModeHints()
         }
 
@@ -171,17 +159,14 @@ class MainActivity : AppCompatActivity() {
             binding.chipTokopedia.isChecked -> TargetApp.TOKOPEDIA
             else -> TargetApp.SHOPEE_LITE
         }
-        val mode = if (binding.chipModeGotcha.isChecked) RunMode.GOTCHA else RunMode.WAR
 
         return current.copy(
             targetApp = app,
-            runMode = mode,
             targetTimeText = binding.etTargetTime.text?.toString()?.trim().orEmpty().ifEmpty { "12:00:00:000" },
             clockOffsetMs = TimeSyncManager.lockedOffsetMs,
             t1CorrectionMs = binding.etT1Correction.text?.toString()?.toLongOrNull() ?: -35L,
             t1ToT2DelayMs = binding.etT1ToT2Delay.text?.toString()?.toLongOrNull() ?: 120L,
             repeatIntervalMs = binding.etRepeatInterval.text?.toString()?.toLongOrNull() ?: 180L,
-            gotchaMaxMinutes = binding.etGotchaMinutes.text?.toString()?.toIntOrNull()?.coerceIn(1, 60) ?: 10,
             puzzleEnabled = binding.cbShopeePuzzle.isChecked,
             autoStopOnPayment = true
         )
@@ -197,11 +182,7 @@ class MainActivity : AppCompatActivity() {
                 "Tokopedia aktif: mode multi-target (T1 → T2) dengan jeda terkalibrasi."
         }
 
-        binding.tvRunModeInfo.text = if (binding.chipModeGotcha.isChecked) {
-            "Setelah rangkaian WAR selesai, Gotcha berjalan dengan ritme 180–320 ms dan Auto-Stop sesuai batas menit."
-        } else {
-            "Mode WAR: Tembak tepat di jam target WIB dengan koreksi presisi."
-        }
+
     }
 
     private fun updateOffsetBadges(offsetMs: Long) {
