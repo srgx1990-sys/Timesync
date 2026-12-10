@@ -90,7 +90,7 @@ class LockableOffsetController(
 class AndroidPreWarmer(
     private val clock: VirtualClockSource,
     private val scope: CoroutineScope,
-    private val mainHandler: Handler = Handler(Looper.getMainLooper()),
+    private val dispatchToMain: ((() -> Unit) -> Unit) = { task -> Handler(Looper.getMainLooper()).post(task) },
     private val sourceUrl: String = "https://time.is/id/Jakarta",
     private val offsetFetcher: (url: String) -> Long
 ) {
@@ -138,10 +138,10 @@ class AndroidPreWarmer(
                     )
 
                     if (remainingSec in 1L..5L) {
-                        mainHandler.post { onPrewarmTick(remainingSec, plan) }
+                        dispatchToMain { onPrewarmTick(remainingSec, plan) }
                     }
                     if (remainingWibMs <= 1_000L) {
-                        mainHandler.post { onPlanReady(plan) }
+                        dispatchToMain { onPlanReady(plan) }
                         break
                     }
                 }
@@ -159,7 +159,7 @@ class AndroidPreWarmer(
 class AndroidAccessibilityServiceE2E(
     private val clock: VirtualClockSource,
     private val scope: CoroutineScope,
-    private val mainHandler: Handler = Handler(Looper.getMainLooper()),
+    private val dispatchToMain: ((() -> Unit) -> Unit) = { task -> Handler(Looper.getMainLooper()).post(task) },
     private val random: Random = Random(2026),
     private val foregroundPackage: () -> String,
     private val isPaymentPage: () -> Boolean,
@@ -302,7 +302,7 @@ class AndroidAccessibilityServiceE2E(
     }
 
     private fun emitTap(event: AndroidTapEvent) {
-        mainHandler.post { onGestureTap(event) }
+        dispatchToMain { onGestureTap(event) }
     }
 
     private fun stopInternal(reason: String) {
@@ -311,7 +311,7 @@ class AndroidAccessibilityServiceE2E(
         stopReason = reason
         job?.cancel()
         job = null
-        mainHandler.post { onStop(reason) }
+        dispatchToMain { onStop(reason) }
     }
 
     fun isRunning(): Boolean = active
@@ -369,12 +369,14 @@ class TimesyncAndroidE2ETest {
             val preWarmer = AndroidPreWarmer(
                 clock = clock,
                 scope = CoroutineScope(SupervisorJob() + testScheduler),
+                dispatchToMain = { task -> task() },
                 offsetFetcher = { 0L }
             )
 
             val service = AndroidAccessibilityServiceE2E(
                 clock = clock,
                 scope = CoroutineScope(SupervisorJob() + testScheduler),
+                dispatchToMain = { task -> task() },
                 random = Random(11),
                 foregroundPackage = { currentFg },
                 isPaymentPage = { false },
@@ -427,12 +429,14 @@ class TimesyncAndroidE2ETest {
         val preWarmer = AndroidPreWarmer(
             clock = virtualClock,
             scope = CoroutineScope(SupervisorJob() + testScheduler),
+                dispatchToMain = { task -> task() },
             offsetFetcher = { 0L }
         )
 
         val service = AndroidAccessibilityServiceE2E(
             clock = virtualClock,
             scope = CoroutineScope(SupervisorJob() + testScheduler),
+                dispatchToMain = { task -> task() },
             random = Random(99),
             foregroundPackage = { "com.shopee.lite.id" },
             isPaymentPage = { false },
@@ -484,6 +488,7 @@ class TimesyncAndroidE2ETest {
         val preWarmer = AndroidPreWarmer(
             clock = virtualClock,
             scope = CoroutineScope(SupervisorJob() + testScheduler),
+                dispatchToMain = { task -> task() },
             offsetFetcher = { url ->
                 usedUrl = url
                 0L
@@ -493,6 +498,7 @@ class TimesyncAndroidE2ETest {
         val service = AndroidAccessibilityServiceE2E(
             clock = virtualClock,
             scope = CoroutineScope(SupervisorJob() + testScheduler),
+                dispatchToMain = { task -> task() },
             random = Random(77),
             foregroundPackage = { activePackage },
             isPaymentPage = { paymentDetected },
