@@ -6,20 +6,13 @@ enum class TargetApp(val displayName: String, val packageName: String, val singl
     TOKOPEDIA("Tokopedia", "com.tokopedia.tkpd", false)
 }
 
-enum class RunMode {
-    WAR,
-    GOTCHA
-}
-
 data class TimesyncConfig(
     val targetApp: TargetApp = TargetApp.SHOPEE_LITE,
-    val runMode: RunMode = RunMode.WAR,
     val targetTimeText: String = "12:00:00:000",
     val clockOffsetMs: Long = 0L,
     val t1CorrectionMs: Long = -35L,
     val t1ToT2DelayMs: Long = 120L,
     val repeatIntervalMs: Long = 180L,
-    val gotchaMaxMinutes: Int = 10,
     val puzzleEnabled: Boolean = true,
     val autoStopOnPayment: Boolean = true,
     val t1X: Int = 540,
