@@ -10,24 +10,22 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
-import com.timesync.app.overlay.FloatingOverlayManager
 import com.timesync.app.time.MonotonicTimeSync
 import com.timesync.app.ui.TimesyncSettingsScreen
+import com.timesync.autoclicker.EngineSettingsActivity
+import com.timesync.autoclicker.service.OverlayHudService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : AppCompatActivity() {
     private val timeSync = MonotonicTimeSync("https://time.is/id/Jakarta")
-    private lateinit var overlayManager: FloatingOverlayManager
     private var syncInfo by androidx.compose.runtime.mutableStateOf(
-        "Sumber waktu: time.is/id/Jakarta • Menunggu sinkronisasi..."
+        "Sumber pembanding: time.is/id/Jakarta • Menunggu sinkronisasi..."
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        overlayManager = FloatingOverlayManager(this, timeSync)
 
         setContent {
             TimesyncSettingsScreen(
@@ -44,8 +42,15 @@ class MainActivity : AppCompatActivity() {
                     if (!Settings.canDrawOverlays(this)) {
                         Toast.makeText(this, "Aktifkan izin Overlay terlebih dahulu", Toast.LENGTH_SHORT).show()
                     } else {
-                        overlayManager.show()
+                        runCatching {
+                            startForegroundService(Intent(this, OverlayHudService::class.java))
+                        }.onFailure {
+                            Toast.makeText(this, "HUD gagal dijalankan: ${it.message}", Toast.LENGTH_LONG).show()
+                        }
                     }
+                },
+                onOpenEngineSettings = {
+                    startActivity(Intent(this, EngineSettingsActivity::class.java))
                 }
             )
         }
@@ -60,16 +65,11 @@ class MainActivity : AppCompatActivity() {
                 timeSync.syncFromTimeIs()
             }
             syncInfo = if (snap.isHealthy) {
-                val lockLabel = if (snap.isLocked) "TERKUNCI (±${snap.postLockToleranceMs}ms)" else "PROSES"
-                "Sumber: ${snap.sourceUrl} | $lockLabel | Offset: ${snap.clockOffsetMs} ms | RTT: ${snap.rttMs} ms | Sampel: ${snap.sampleCount}"
+                val lockLabel = if (snap.isLocked) "STABIL (±${snap.postLockToleranceMs}ms)" else "PROSES"
+                "Pembanding: ${snap.sourceUrl} | ${lockLabel} | Offset: ${snap.clockOffsetMs} ms | RTT: ${snap.rttMs} ms | Sampel: ${snap.sampleCount}"
             } else {
-                "Sumber: ${snap.sourceUrl} | Status: Sinkronisasi gagal, coba ulang"
+                "Pembanding: ${snap.sourceUrl} | Status: Sinkronisasi gagal, coba ulang"
             }
         }
-    }
-
-    override fun onDestroy() {
-        if (::overlayManager.isInitialized) overlayManager.hide()
-        super.onDestroy()
     }
 }
