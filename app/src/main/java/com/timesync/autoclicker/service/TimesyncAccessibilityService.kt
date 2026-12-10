@@ -60,6 +60,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         val x: Float,
         val y: Float,
         val sessionToken: Long,
+        val marker: String,
         val onFinished: (() -> Unit)?
     )
     private val pendingTaps = ArrayDeque<PendingTap>()
@@ -221,7 +222,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
                         return
                     }
                     // Satu gesture diselesaikan sebelum siklus berikutnya dimulai.
-                    dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat()) {
+                    dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat(), "T1") {
                         if (!isRunning || token != activeSessionToken) return@dispatchTap
                         val remaining = (intervalMs - 60L).coerceAtLeast(0L)
                         handler.postDelayed(this, remaining)
@@ -249,7 +250,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         consecutiveFailedDispatches = 0
         completedTapCount = 0
         currentStatusText = "TEST UNIVERSAL • T1"
-        dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat()) {
+        dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat(), "T1") {
             if (!isRunning || token != activeSessionToken) return@dispatchTap
             if (config.targetApp.singleTargetDefault) {
                 stopAutomation("TEST T1 GESTURE SELESAI • T2 TIDAK TERSEDIA")
@@ -257,7 +258,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
                 handler.postDelayed({
                     if (!isRunning || token != activeSessionToken) return@postDelayed
                     currentStatusText = "TEST • T2"
-                    dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat()) {
+                    dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat(), "T2") {
                         if (isRunning && token == activeSessionToken) {
                             stopAutomation("TEST GESTURE T1/T2 SELESAI")
                         }
@@ -289,7 +290,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         val loop = object : Runnable {
             override fun run() {
                 if (!isRunning || token != activeSessionToken || activeOperation != Operation.SPAM) return
-                dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat()) {
+                dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat(), "T2") {
                     if (isRunning && token == activeSessionToken) handler.postDelayed(this, 500L)
                 }
             }
@@ -323,14 +324,14 @@ class TimesyncAccessibilityService : AccessibilityService() {
     ) {
         if (!isRunning || token != activeSessionToken) return
         // T1 harus selesai sebelum jeda T1→T2 dihitung.
-        dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat()) {
+        dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat(), "T1") {
             if (!isRunning || token != activeSessionToken) return@dispatchTap
             if (config.targetApp.singleTargetDefault) {
                 onComplete()
             } else {
                 handler.postDelayed({
                     if (!isRunning || token != activeSessionToken) return@postDelayed
-                    dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat()) {
+                    dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat(), "T2") {
                         if (isRunning && token == activeSessionToken) onComplete()
                     }
                 }, config.t1ToT2DelayMs.coerceAtLeast(30L))
@@ -469,9 +470,9 @@ class TimesyncAccessibilityService : AccessibilityService() {
      * Queue taps so a new dispatchGesture() never interrupts an unfinished tap.
      * Android reports gesture completion, not whether the target app handled ACTION_UP.
      */
-    private fun dispatchTap(x: Float, y: Float, onFinished: (() -> Unit)? = null) {
+    private fun dispatchTap(x: Float, y: Float, marker: String, onFinished: (() -> Unit)? = null) {
         if (!isRunning) return
-        pendingTaps.addLast(PendingTap(x, y, activeSessionToken, onFinished))
+        pendingTaps.addLast(PendingTap(x, y, activeSessionToken, marker, onFinished))
         dispatchNextTap()
     }
 
@@ -484,15 +485,25 @@ class TimesyncAccessibilityService : AccessibilityService() {
         }
         if (!guardBeforeGesture()) return
 
+        // Resolve against the marker actual screen center at dispatch time.
+        // This prevents stale persisted pixels/window offsets from making the
+        // injected point diverge from the center the user positioned visually.
+        val targetPoint = OverlayHudService.resolveTargetCenter(tap.marker, tap.x, tap.y)
+        val tapX = targetPoint.first
+        val tapY = targetPoint.second
+
         // Android defines a zero-length stroke (moveTo only) as a stationary tap.
-        val path = Path().apply { moveTo(tap.x, tap.y) }
+        val path = Path().apply { moveTo(tapX, tapY) }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0L, 60L))
             .build()
 
-        // Overlay markers/HUD can otherwise receive the injected touch instead
-        // of the foreground app when a target overlaps an overlay window.
-        OverlayHudService.setGesturePassThrough(true)
+        // Never send a gesture if any overlay failed to become genuinely
+        // touch-transparent. A swallowed WindowManager exception is unsafe.
+        if (!OverlayHudService.setGesturePassThrough(true)) {
+            stopAutomation("AUTO-STOP: OVERLAY GAGAL PASS-THROUGH")
+            return
+        }
         gestureInFlight = true
         val gestureId = ++nextGestureId
         activeGestureId = gestureId
@@ -506,12 +517,12 @@ class TimesyncAccessibilityService : AccessibilityService() {
                     if (completed) {
                         completedTapCount++
                         currentStatusText =
-                            "${activeOperation.name} • GESTURE SELESAI #$completedTapCount @${tap.x.toInt()},${tap.y.toInt()} (KLIK BELUM TERVERIFIKASI)"
+                            "${activeOperation.name} • GESTURE SELESAI #$completedTapCount @${tapX.toInt()},${tapY.toInt()} (KLIK BELUM TERVERIFIKASI)"
                         consecutiveFailedDispatches = 0
                     } else {
                         consecutiveFailedDispatches++
                         currentStatusText =
-                            "${activeOperation.name} • GESTURE DIBATALKAN @${tap.x.toInt()},${tap.y.toInt()}"
+                            "${activeOperation.name} • GESTURE DIBATALKAN @${tapX.toInt()},${tapY.toInt()}"
                         if (consecutiveFailedDispatches >= 4) {
                             stopAutomation("AUTO-STOP: 4 GESTURE DIBATALKAN")
                         }
