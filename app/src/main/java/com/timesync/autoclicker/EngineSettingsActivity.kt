@@ -79,18 +79,18 @@ class EngineSettingsActivity : AppCompatActivity() {
             binding.btnSyncTime.isEnabled = false
             binding.btnSyncTime.text = "Syncing NTP + GNSS..."
             lifecycleScope.launch {
-                val res = TimeSyncManager.syncWithBmkgNtp(this@MainActivity)
+                val res = TimeSyncManager.syncWithBmkgNtp(this@EngineSettingsActivity)
                 binding.btnSyncTime.isEnabled = true
                 binding.btnSyncTime.text = "Sync NTP / GNSS"
                 res.onSuccess { offset ->
                     updateOffsetBadges(offset)
                     val updated = collectConfigFromUi().copy(clockOffsetMs = offset)
                     prefsManager.saveConfig(updated)
-                    Toast.makeText(this@MainActivity, "Waktu tersinkron dari NTP; GNSS ikut memeriksa jika tersedia. Offset: ${formatOffset(offset)}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@EngineSettingsActivity, "Waktu tersinkron dari NTP; GNSS ikut memeriksa jika tersedia. Offset: ${formatOffset(offset)}", Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
                     binding.tvSyncBadge.text = "SYNC GAGAL • NTP/GNSS"
                     binding.tvOffsetDetail.text = err.message ?: "Sumber NTP/GNSS tidak memenuhi pemeriksaan."
-                    Toast.makeText(this@MainActivity, "Gagal sinkronisasi: ${err.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@EngineSettingsActivity, "Gagal sinkronisasi: ${err.message}", Toast.LENGTH_LONG).show()
                 }
             }
         }
