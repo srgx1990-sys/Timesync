@@ -49,7 +49,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var activeSessionToken: Long = 0L
     private var lastPuzzleAttemptMs: Long = 0L
-    private enum class Operation { IDLE, WAR, TEST, SPAM }
+    private enum class Operation { IDLE, WAR, TEST, SPAM, DIAGNOSTIC }
     @Volatile private var activeOperation: Operation = Operation.IDLE
     private var consecutiveFailedDispatches: Int = 0
     private var completedTapCount: Int = 0
@@ -111,7 +111,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         val config = activeConfig ?: return
         // TEST only validates a raw screen coordinate. It must not be cancelled
         // because a WebView, game, or system surface exposes no accessibility root.
-        if (activeOperation == Operation.TEST) return
+        if (activeOperation == Operation.TEST || activeOperation == Operation.DIAGNOSTIC) return
         val root = rootInActiveWindow ?: run {
             stopAutomation("AUTO-STOP: JENDELA TARGET TIDAK TERSEDIA")
             return
@@ -271,6 +271,31 @@ class TimesyncAccessibilityService : AccessibilityService() {
         }
     }
 
+    /**
+     * Isolated one-shot touch diagnostic. Coordinates are supplied in physical
+     * screen pixels by the diagnostic Activity; no schedule, target-package,
+     * puzzle, payment, T1/T2 sequence, or repeat loop is involved.
+     */
+    fun startDiagnosticTap(x: Float, y: Float) {
+        stopAutomation("RESET DIAGNOSTIC")
+        val config = PrefsManager(applicationContext).loadConfig()
+        activeTargetPackage = null
+        activeConfig = config
+        activeSessionToken = SystemClock.elapsedRealtime()
+        val token = activeSessionToken
+        isRunning = true
+        activeOperation = Operation.DIAGNOSTIC
+        currentOperationLabel = "DIAGNOSTIC"
+        consecutiveFailedDispatches = 0
+        completedTapCount = 0
+        currentStatusText = "DIAG • REQUEST @${x.toInt()},${y.toInt()}"
+        dispatchTap(x, y, "DIAG") {
+            if (isRunning && token == activeSessionToken) {
+                stopAutomation("DIAG CALLBACK COMPLETED • PERIKSA TARGET")
+            }
+        }
+    }
+
     /** Repeated T2-only clicks, fixed at 500 ms; independent from WAR interval. */
     fun startSpam(config: TimesyncConfig) {
         stopAutomation("RESET SPAM")
@@ -421,7 +446,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         }
         // TEST hanya mengirim koordinat; tidak perlu membaca hierarki UI aplikasi.
         // Beberapa game/WebView/layar sistem memang tidak menyediakan root node.
-        if (activeOperation == Operation.TEST) return true
+        if (activeOperation == Operation.TEST || activeOperation == Operation.DIAGNOSTIC) return true
         val root = rootInActiveWindow ?: run {
             stopAutomation("AUTO-STOP: JENDELA TARGET TIDAK TERSEDIA")
             return false
@@ -491,7 +516,9 @@ class TimesyncAccessibilityService : AccessibilityService() {
         // Resolve against the marker actual screen center at dispatch time.
         // This prevents stale persisted pixels/window offsets from making the
         // injected point diverge from the center the user positioned visually.
-        val targetPoint = OverlayHudService.resolveTargetCenter(tap.marker, tap.x, tap.y)
+        val targetPoint = if (tap.marker == "T1" || tap.marker == "T2") {
+            OverlayHudService.resolveTargetCenter(tap.marker, tap.x, tap.y)
+        } else tap.x to tap.y
         val tapX = targetPoint.first
         val tapY = targetPoint.second
 
