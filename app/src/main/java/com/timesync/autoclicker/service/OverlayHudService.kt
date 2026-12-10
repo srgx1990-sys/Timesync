@@ -27,6 +27,7 @@ import android.app.AlertDialog
 import androidx.core.app.NotificationCompat
 import com.timesync.autoclicker.R
 import com.timesync.autoclicker.util.PrefsManager
+import com.timesync.autoclicker.util.ScreenCoordinateMapper
 import com.timesync.autoclicker.util.TimeSyncManager
 
 class OverlayHudService : Service() {
@@ -59,7 +60,10 @@ class OverlayHudService : Service() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         // Recalculate marker placement after display density/size changes.
-        if (::windowManager.isInitialized && ::t1Params.isInitialized) {
+        // DPI changes affect dp-sized marker dimensions, not the screen-pixel
+        // coordinate space used by AccessibilityService gestures.
+        if (::windowManager.isInitialized && ::t1Params.isInitialized &&
+            !TimesyncAccessibilityService.isRunning) {
             restoreStoredMarkerCoordinates()
         }
     }
@@ -243,8 +247,11 @@ class OverlayHudService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (config.t1X - dpToPx(23)).coerceIn(0, (resources.displayMetrics.widthPixels - dpToPx(46)).coerceAtLeast(0))
-            y = (config.t1Y - dpToPx(23)).coerceIn(0, (resources.displayMetrics.heightPixels - dpToPx(46)).coerceAtLeast(0))
+            val screen = ScreenCoordinateMapper.realDisplaySize(this@OverlayHudService)
+            width = dpToPx(46)
+            height = dpToPx(46)
+            x = ScreenCoordinateMapper.overlayTopLeft(config.t1X, width, screen.width)
+            y = ScreenCoordinateMapper.overlayTopLeft(config.t1Y, height, screen.height)
         }
         attachDragListener(markerT1View!!, markerT1View!!, t1Params) {
             saveCurrentMarkerCoordinates()
@@ -265,8 +272,9 @@ class OverlayHudService : Service() {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
-                x = config.t2X - dpToPx(23)
-                y = config.t2Y - dpToPx(23)
+                val screen = ScreenCoordinateMapper.realDisplaySize(this@OverlayHudService)
+                x = ScreenCoordinateMapper.overlayTopLeft(config.t2X, width, screen.width)
+                y = ScreenCoordinateMapper.overlayTopLeft(config.t2Y, height, screen.height)
             }
             attachDragListener(markerT2View!!, markerT2View!!, t2Params) {
                 saveCurrentMarkerCoordinates()
@@ -310,21 +318,18 @@ class OverlayHudService : Service() {
     private fun restoreStoredMarkerCoordinates() {
         if (!::t1Params.isInitialized) return
         val config = prefsManager.loadConfig()
-        val half = dpToPx(23)
-        t1Params.x = (config.t1X - half).coerceIn(
-            0, (resources.displayMetrics.widthPixels - dpToPx(46)).coerceAtLeast(0)
-        )
-        t1Params.y = (config.t1Y - half).coerceIn(
-            0, (resources.displayMetrics.heightPixels - dpToPx(46)).coerceAtLeast(0)
-        )
+        val screen = ScreenCoordinateMapper.realDisplaySize(this)
+        val markerSize = dpToPx(46)
+        t1Params.width = markerSize
+        t1Params.height = markerSize
+        t1Params.x = ScreenCoordinateMapper.overlayTopLeft(config.t1X, markerSize, screen.width)
+        t1Params.y = ScreenCoordinateMapper.overlayTopLeft(config.t1Y, markerSize, screen.height)
         markerT1View?.let { runCatching { windowManager.updateViewLayout(it, t1Params) } }
         if (::t2Params.isInitialized) {
-            t2Params.x = (config.t2X - half).coerceIn(
-                0, (resources.displayMetrics.widthPixels - dpToPx(46)).coerceAtLeast(0)
-            )
-            t2Params.y = (config.t2Y - half).coerceIn(
-                0, (resources.displayMetrics.heightPixels - dpToPx(46)).coerceAtLeast(0)
-            )
+            t2Params.width = markerSize
+            t2Params.height = markerSize
+            t2Params.x = ScreenCoordinateMapper.overlayTopLeft(config.t2X, markerSize, screen.width)
+            t2Params.y = ScreenCoordinateMapper.overlayTopLeft(config.t2Y, markerSize, screen.height)
             markerT2View?.let { runCatching { windowManager.updateViewLayout(it, t2Params) } }
         }
     }
@@ -416,12 +421,13 @@ class OverlayHudService : Service() {
     }
 
     private fun saveCurrentMarkerCoordinates() {
-        val half = dpToPx(23)
-        val t1CenterX = t1Params.x + half
-        val t1CenterY = t1Params.y + half
+        val t1CenterX = ScreenCoordinateMapper.overlayCenter(t1Params.x, t1Params.width)
+        val t1CenterY = ScreenCoordinateMapper.overlayCenter(t1Params.y, t1Params.height)
         val current = prefsManager.loadConfig()
-        val t2CenterX = if (::t2Params.isInitialized) t2Params.x + half else current.t2X
-        val t2CenterY = if (::t2Params.isInitialized) t2Params.y + half else current.t2Y
+        val t2CenterX = if (::t2Params.isInitialized)
+            ScreenCoordinateMapper.overlayCenter(t2Params.x, t2Params.width) else current.t2X
+        val t2CenterY = if (::t2Params.isInitialized)
+            ScreenCoordinateMapper.overlayCenter(t2Params.y, t2Params.height) else current.t2Y
         prefsManager.updateCoordinates(t1CenterX, t1CenterY, t2CenterX, t2CenterY)
     }
 
@@ -460,8 +466,9 @@ class OverlayHudService : Service() {
                             moved = true
                         }
                         if (!moved) return true
-                        val maxX = (resources.displayMetrics.widthPixels - rootToMove.width).coerceAtLeast(0)
-                        val maxY = (resources.displayMetrics.heightPixels - rootToMove.height).coerceAtLeast(0)
+                        val screen = ScreenCoordinateMapper.realDisplaySize(this@OverlayHudService)
+                        val maxX = (screen.width - rootToMove.width).coerceAtLeast(0)
+                        val maxY = (screen.height - rootToMove.height).coerceAtLeast(0)
                         params.x = (initialX + deltaX.toInt()).coerceIn(0, maxX)
                         params.y = (initialY + deltaY.toInt()).coerceIn(0, maxY)
                         runCatching { windowManager.updateViewLayout(rootToMove, params) }.onFailure { stopSelf() }
