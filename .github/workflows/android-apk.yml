@@ -5,6 +5,7 @@ on:
     branches:
       - v3-complete
       - integration-war-test-spam-500ms
+      - fix-war-t1-once-t2-repeat
   workflow_dispatch:
 
 permissions:
