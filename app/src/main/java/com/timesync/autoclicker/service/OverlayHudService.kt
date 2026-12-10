@@ -32,6 +32,16 @@ import com.timesync.autoclicker.util.TimeSyncManager
 
 class OverlayHudService : Service() {
 
+    companion object {
+        @Volatile private var activeInstance: OverlayHudService? = null
+
+        /** Temporarily lets synthetic taps pass through every Timesync overlay window. */
+        fun setGesturePassThrough(enabled: Boolean) {
+            activeInstance?.setGesturePassThroughInternal(enabled)
+        }
+    }
+
+    private var gesturePassThroughEnabled = false
     private lateinit var windowManager: WindowManager
     private lateinit var prefsManager: PrefsManager
     private var hudView: View? = null
@@ -72,6 +82,7 @@ class OverlayHudService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        activeInstance = this
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         prefsManager = PrefsManager(this)
         startForegroundNotification()
@@ -93,6 +104,7 @@ class OverlayHudService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(clockTicker)
+        if (activeInstance === this) activeInstance = null
         // Hiding uses GONE and keeps this service alive. If the service is actually
         // destroyed, stop any active automation session.
         if (TimesyncAccessibilityService.isRunning) {
@@ -424,6 +436,28 @@ class OverlayHudService : Service() {
         miniButtonView?.visibility = View.GONE
         hudView?.visibility = View.VISIBLE
         syncWarUiState()
+    }
+
+    /**
+     * The HUD and target markers are touchable application overlays. While a tap
+     * is being injected, they must not consume the same coordinate before the
+     * underlying foreground app receives it.
+     */
+    private fun setGesturePassThroughInternal(enabled: Boolean) {
+        if (gesturePassThroughEnabled == enabled || !::windowManager.isInitialized) return
+        gesturePassThroughEnabled = enabled
+        val flag = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+
+        fun update(view: View?, params: WindowManager.LayoutParams) {
+            if (view == null) return
+            params.flags = if (enabled) params.flags or flag else params.flags and flag.inv()
+            runCatching { windowManager.updateViewLayout(view, params) }
+        }
+
+        if (::hudParams.isInitialized) update(hudView, hudParams)
+        if (::miniButtonParams.isInitialized) update(miniButtonView, miniButtonParams)
+        if (::t1Params.isInitialized) update(markerT1View, t1Params)
+        if (::t2Params.isInitialized) update(markerT2View, t2Params)
     }
 
     private fun currentStatusForNotification(message: String) {
