@@ -6,6 +6,7 @@ import com.timesync.autoclicker.engine.PuzzleSolverEngine
 import com.timesync.autoclicker.model.TargetApp
 import com.timesync.autoclicker.model.TimesyncConfig
 import com.timesync.autoclicker.util.PrefsManager
+import com.timesync.autoclicker.util.ScreenCoordinateMapper
 import com.timesync.autoclicker.util.TimeSyncManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -103,6 +104,33 @@ class TimesyncCoreTest {
         assertEquals(expected.t1ToT2DelayMs, actual.t1ToT2DelayMs)
         assertTrue(actual.puzzleEnabled)
         assertTrue(actual.autoStopOnPayment)
+    }
+
+
+    @Test
+    fun `normalized target maps consistently when physical display resolution changes`() {
+        val normalized = ScreenCoordinateMapper.normalize(900, 1440)
+        val remapped = ScreenCoordinateMapper.toPixel(normalized, 2880)
+        assertEquals(1800, remapped)
+    }
+
+    @Test
+    fun `DPI-sized marker changes keep its center at the same screen pixel`() {
+        val savedClickX = 900
+        val topLeftAtLowerDensity = ScreenCoordinateMapper.overlayTopLeft(savedClickX, 92, 1440)
+        val topLeftAtHigherDensity = ScreenCoordinateMapper.overlayTopLeft(savedClickX, 138, 1440)
+
+        assertEquals(savedClickX, ScreenCoordinateMapper.overlayCenter(topLeftAtLowerDensity, 92))
+        assertEquals(savedClickX, ScreenCoordinateMapper.overlayCenter(topLeftAtHigherDensity, 138))
+    }
+
+    @Test
+    fun `target center is clamped so marker center and click coordinate cannot diverge at edges`() {
+        val safeCenter = ScreenCoordinateMapper.clampCenter(2, 120, 1440)
+        val markerTopLeft = ScreenCoordinateMapper.overlayTopLeft(safeCenter, 120, 1440)
+
+        assertEquals(60, safeCenter)
+        assertEquals(safeCenter, ScreenCoordinateMapper.overlayCenter(markerTopLeft, 120))
     }
 
     @Test
