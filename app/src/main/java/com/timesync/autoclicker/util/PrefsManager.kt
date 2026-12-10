@@ -98,7 +98,7 @@ class PrefsManager(context: Context) {
             .putLong("clockOffsetMs", config.clockOffsetMs)
             .putLong("t1CorrectionMs", config.t1CorrectionMs)
             .putLong("t1ToT2DelayMs", config.t1ToT2DelayMs)
-            .putLong("repeatIntervalMs", config.repeatIntervalMs)
+            .putLong("repeatIntervalMs", config.repeatIntervalMs.coerceIn(50L, 1_000L))
             .putBoolean("puzzleEnabled", config.puzzleEnabled)
             .putBoolean("autoStopOnPayment", config.autoStopOnPayment)
             .putInt("puzzleStartX", config.puzzleStartX)
@@ -134,7 +134,7 @@ class PrefsManager(context: Context) {
             clockOffsetMs = prefs.getLong("clockOffsetMs", 0L),
             t1CorrectionMs = prefs.getLong("t1CorrectionMs", -35L),
             t1ToT2DelayMs = prefs.getLong("t1ToT2DelayMs", 120L),
-            repeatIntervalMs = prefs.getLong("repeatIntervalMs", 180L),
+            repeatIntervalMs = prefs.getLong("repeatIntervalMs", 100L).coerceIn(50L, 1_000L),
             puzzleEnabled = prefs.getBoolean("puzzleEnabled", true),
             autoStopOnPayment = prefs.getBoolean("autoStopOnPayment", true),
             t1X = ScreenCoordinateMapper.clampCenter(
