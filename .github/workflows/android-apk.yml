@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - astronaut-compose-device-test
+      - astronaut-compose-engine-integration
   workflow_dispatch:
 
 permissions:
