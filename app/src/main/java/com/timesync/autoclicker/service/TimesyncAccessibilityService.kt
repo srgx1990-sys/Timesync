@@ -281,7 +281,6 @@ class TimesyncAccessibilityService : AccessibilityService() {
         val loop = object : Runnable {
             override fun run() {
                 if (!isRunning || token != activeSessionToken || activeOperation != Operation.SPAM) return
-                if (!isTargetStillForeground()) return
                 dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat())
                 if (isRunning && token == activeSessionToken) handler.postDelayed(this, 500L)
             }
