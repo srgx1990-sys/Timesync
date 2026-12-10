@@ -20,7 +20,7 @@ import kotlin.math.abs
 /** Shared WIB clock. Time.is is the manual comparison reference; independent BMKG, Cloudflare, and NIST NTP sources are cross-checked before WAR. */
 object TimeSyncManager {
     const val COMPARISON_REFERENCE_URL = "https://time.is/id/Indonesia"
-    private val ntpHosts = listOf("ntp.bmkg.go.id", "time.cloudflare.com", "time.nist.gov")
+    private val ntpHosts = listOf("id.pool.ntp.org", "time.google.com", "time.cloudflare.com", "time.windows.com", "time.nist.gov")
     private const val NTP_PORT = 123
     private const val PACKET_SIZE = 48
     private const val NTP_EPOCH_OFFSET_SECONDS = 2_208_988_800L
@@ -109,12 +109,12 @@ object TimeSyncManager {
                 it.sample?.roundTripMs in 0L..MAX_ACCEPTED_RTT_MS
             }
             val independentHosts = validProbes.map { it.host }.distinct()
-            if (independentHosts.size < 2) {
+            if (independentHosts.size < 4) {
                 val details = probes.filter { it.sample == null }
                     .joinToString("; ") { "${it.host}: ${it.error ?: "tidak merespons"}" }
                 throw IllegalStateException(
-                    "Quorum waktu gagal: hanya ${independentHosts.size}/3 sumber independen valid. " +
-                        details.ifBlank { "Perlu minimal 2 sumber waktu yang berbeda." }
+                    "Quorum waktu gagal: hanya ${independentHosts.size}/5 sumber independen valid. " +
+                        details.ifBlank { "Perlu minimal 4 sumber waktu yang berbeda." }
                 )
             }
 
