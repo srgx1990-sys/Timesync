@@ -6,8 +6,16 @@ enum class TargetApp(val displayName: String, val packageName: String, val singl
     TOKOPEDIA("Tokopedia", "com.tokopedia.tkpd", false)
 }
 
+enum class WarMode(val displayName: String) {
+    MODE_1("Mode 1 • T1 berulang"),
+    MODE_2("Mode 2 • T1 sekali → T2 berulang"),
+    MODE_3("Mode 3 • T1 sekali → T2/T3 bergantian")
+}
+
 data class TimesyncConfig(
-    val targetApp: TargetApp = TargetApp.SHOPEE_LITE,
+    val mode: WarMode = WarMode.MODE_1,
+    /** Legacy preference retained only to migrate existing installations. */
+    @Deprecated("Use mode") val targetApp: TargetApp = TargetApp.SHOPEE_LITE,
     val targetTimeText: String = "12:00:00:000",
     val clockOffsetMs: Long = 0L,
     val t1CorrectionMs: Long = -35L,
@@ -19,6 +27,8 @@ data class TimesyncConfig(
     val t1Y: Int = 1850,
     val t2X: Int = 820,
     val t2Y: Int = 2100,
+    val t3X: Int = 640,
+    val t3Y: Int = 1900,
     val puzzleStartX: Int = 240,
     val puzzleEndX: Int = 780,
     val puzzleY: Int = 1280
