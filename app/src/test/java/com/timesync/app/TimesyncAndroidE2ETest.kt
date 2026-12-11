@@ -25,11 +25,11 @@ import java.util.TimeZone
 class TimesyncCoreTest {
 
     @Test
-    fun `universal TEST does not enforce selected target package`() {
+    fun `all coordinate operations are independent of selected target package`() {
         assertFalse(TimesyncAccessibilityService.shouldEnforceTargetPackage("TEST"))
         assertFalse(TimesyncAccessibilityService.shouldEnforceTargetPackage("SPAM"))
-        assertTrue(TimesyncAccessibilityService.shouldEnforceTargetPackage("WAR"))
-        assertTrue(TimesyncAccessibilityService.shouldEnforceTargetPackage("IDLE"))
+        assertFalse(TimesyncAccessibilityService.shouldEnforceTargetPackage("WAR"))
+        assertFalse(TimesyncAccessibilityService.shouldEnforceTargetPackage("IDLE"))
     }
 
     @Test
