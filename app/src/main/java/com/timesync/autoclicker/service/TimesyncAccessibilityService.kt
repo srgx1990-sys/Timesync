@@ -211,7 +211,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         consecutiveFailedDispatches = 0
         completedTapCount = 0
 
-        val markers = listOf("T1") + config.mode.repeatingTargets.take(2)
+        val markers = if (config.mode.initialTargets.isEmpty()) listOf("T1") else config.mode.initialTargets + config.mode.repeatingTargets
         fun dispatchAt(index: Int) {
             if (!isRunning || token != activeSessionToken) return
             val marker = markers[index]
