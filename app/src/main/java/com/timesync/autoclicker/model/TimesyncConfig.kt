@@ -11,7 +11,7 @@ enum class WarMode(
     val initialTargets: List<String>,
     val repeatingTargets: List<String>
 ) {
-    MODE_1("Mode 1 • T1 berulang", emptyList(), listOf("T1")),
+    MODE_1("Mode 1 • T1 satu kali", listOf("T1"), emptyList()),
     MODE_2("Mode 2 • T1 sekali → T2 berulang", listOf("T1"), listOf("T2")),
     MODE_3("Mode 3 • T1 sekali → T2/T3 bergantian", listOf("T1"), listOf("T2", "T3"));
 }
