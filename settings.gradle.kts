@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "Timesync"
-include(":app")
+include(":app", ":touchreceiver")
