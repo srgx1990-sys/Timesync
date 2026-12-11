@@ -1,10 +1,13 @@
 package com.timesync.touchreceiver
 
-import androidx.test.platform.app.InstrumentationRegistry
 import android.app.UiAutomation
-import androidx.test.uiautomator.By
-import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
+import android.graphics.Rect
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -12,39 +15,92 @@ import org.junit.Test
  * Three isolated checks:
  * 1) Accessibility service is enabled and actually connects.
  * 2) The diagnostic raw-center gesture reaches the independent receiver.
- * 3) The saved-T1 path (PrefsManager -> marker resolver -> dispatchGesture)
- *    reaches the independent receiver.
+ * 3) The saved-T1 path reaches the independent receiver.
  *
- * Firebase uses a clean device, so stage 3 validates the stored/default T1
- * coordinate path, not the user's separately saved Xiaomi-device coordinate.
+ * UiAutomation is created with FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES.
+ * We deliberately avoid UiDevice because its factory accepts Instrumentation
+ * and internally requests the default (service-suppressing) UiAutomation.
  */
 class TouchReceiverInstrumentationTest {
-    /**
-     * UiAutomation suppresses other accessibility services by default.
-     * Timesync itself is the service under test, so explicitly keep it enabled.
-     */
-    private fun diagnosticDevice(): UiDevice {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val automation = instrumentation.getUiAutomation(
-            UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES
-        )
-        return UiDevice.getInstance(automation)
-    }
-
     private val serviceComponent =
         "com.timesync.autoclicker/com.timesync.autoclicker.service.TimesyncAccessibilityService"
 
-    private fun prepareDiagnosticActivity(device: UiDevice) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val context = instrumentation.targetContext
+    private fun diagnosticAutomation(): UiAutomation {
+        return InstrumentationRegistry.getInstrumentation().getUiAutomation(
+            UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES
+        )
+    }
 
-        // Test Lab starts clean. Enable the service using shell identity, then
-        // verify the setting before waiting for the framework connection.
-        device.executeShellCommand(
+    private fun shell(automation: UiAutomation, command: String): String {
+        val descriptor = automation.executeShellCommand(command)
+        return ParcelFileDescriptor.AutoCloseInputStream(descriptor)
+            .bufferedReader()
+            .use { it.readText() }
+    }
+
+    private fun findNode(
+        node: AccessibilityNodeInfo?,
+        predicate: (AccessibilityNodeInfo) -> Boolean
+    ): AccessibilityNodeInfo? {
+        if (node == null) return null
+        if (predicate(node)) return node
+        for (index in 0 until node.childCount) {
+            val match = findNode(node.getChild(index), predicate)
+            if (match != null) return match
+        }
+        return null
+    }
+
+    private fun waitForNode(
+        automation: UiAutomation,
+        timeoutMs: Long,
+        predicate: (AccessibilityNodeInfo) -> Boolean
+    ): AccessibilityNodeInfo? {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (SystemClock.uptimeMillis() < deadline) {
+            val match = findNode(automation.rootInActiveWindow, predicate)
+            if (match != null) return match
+            SystemClock.sleep(200L)
+        }
+        return null
+    }
+
+    private fun tapNode(automation: UiAutomation, node: AccessibilityNodeInfo, stage: String) {
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        assertTrue("$stage: target node has empty screen bounds: $bounds", !bounds.isEmpty)
+
+        val x = bounds.exactCenterX()
+        val y = bounds.exactCenterY()
+        val downTime = SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(
+            downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0
+        ).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+        val upTime = downTime + 80L
+        val up = MotionEvent.obtain(
+            downTime, upTime, MotionEvent.ACTION_UP, x, y, 0
+        ).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+
+        try {
+            assertTrue("$stage: UiAutomation rejected ACTION_DOWN injection",
+                automation.injectInputEvent(down, true))
+            assertTrue("$stage: UiAutomation rejected ACTION_UP injection",
+                automation.injectInputEvent(up, true))
+        } finally {
+            down.recycle()
+            up.recycle()
+        }
+    }
+
+    private fun prepareDiagnosticActivity(automation: UiAutomation) {
+        shell(
+            automation,
             "settings put secure enabled_accessibility_services $serviceComponent"
         )
-        device.executeShellCommand("settings put secure accessibility_enabled 1")
-        val enabled = device.executeShellCommand(
+        shell(automation, "settings put secure accessibility_enabled 1")
+
+        val enabled = shell(
+            automation,
             "settings get secure enabled_accessibility_services"
         )
         assertTrue(
@@ -52,51 +108,63 @@ class TouchReceiverInstrumentationTest {
             enabled.contains(serviceComponent)
         )
 
-        device.executeShellCommand(
+        shell(
+            automation,
             "am start -W -n com.timesync.autoclicker/.TouchDiagnosticActivity"
         )
 
-        // This status is published only from onServiceConnected(), not merely
-        // because the secure setting contains the component name.
+        // This status is published only from onServiceConnected().
+        val ready = waitForNode(automation, 15_000L) { node ->
+            node.text?.toString()?.contains("ENGINE: ENGINE SIAP") == true
+        }
         assertTrue(
             "AccessibilityService was enabled in settings but did not connect",
-            device.wait(Until.hasObject(By.textContains("ENGINE: ENGINE SIAP")), 12_000)
+            ready != null
         )
     }
 
-    private fun tapDiagnosticButton(device: UiDevice, buttonText: String, stage: String) {
-        val button = device.wait(Until.findObject(By.text(buttonText)), 5_000)
+    private fun tapDiagnosticButton(
+        automation: UiAutomation,
+        buttonText: String,
+        stage: String
+    ) {
+        val button = waitForNode(automation, 5_000L) { node ->
+            node.text?.toString() == buttonText
+        }
         assertTrue("$stage: diagnostic button not found: $buttonText", button != null)
-        button!!.click()
+        tapNode(automation, button!!, stage)
 
-        val received = device.wait(
-            Until.hasObject(By.descContains("last=ACTION_UP")),
-            8_000
-        )
-        assertTrue("$stage: Touch Receiver did not record ACTION_UP", received)
-        val description = device.findObject(By.descContains("last=ACTION_UP")).contentDescription
+        val received = waitForNode(automation, 10_000L) { node ->
+            node.contentDescription?.toString()?.contains("last=ACTION_UP") == true
+        }
+        assertTrue("$stage: Touch Receiver did not record ACTION_UP", received != null)
+
+        val description = received!!.contentDescription.toString()
         val eventCount = Regex("events=(\\d+)")
             .find(description)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        assertTrue("$stage: expected ACTION_DOWN and ACTION_UP; report=$description", eventCount >= 2)
+        assertTrue(
+            "$stage: expected ACTION_DOWN and ACTION_UP; report=$description",
+            eventCount >= 2
+        )
     }
 
     @Test
     fun stage1_accessibilityServiceIsEnabledAndConnected() {
-        val device = diagnosticDevice()
-        prepareDiagnosticActivity(device)
+        val automation = diagnosticAutomation()
+        prepareDiagnosticActivity(automation)
     }
 
     @Test
     fun stage2_rawCenterDispatchGestureReachesReceiver() {
-        val device = diagnosticDevice()
-        prepareDiagnosticActivity(device)
-        tapDiagnosticButton(device, "UJI RAW • TENGAH LAYAR", "STAGE 2 RAW CENTER")
+        val automation = diagnosticAutomation()
+        prepareDiagnosticActivity(automation)
+        tapDiagnosticButton(automation, "UJI RAW • TENGAH LAYAR", "STAGE 2 RAW CENTER")
     }
 
     @Test
     fun stage3_savedT1CoordinateDispatchGestureReachesReceiver() {
-        val device = diagnosticDevice()
-        prepareDiagnosticActivity(device)
-        tapDiagnosticButton(device, "UJI T1 • KOORDINAT TERSIMPAN", "STAGE 3 SAVED T1")
+        val automation = diagnosticAutomation()
+        prepareDiagnosticActivity(automation)
+        tapDiagnosticButton(automation, "UJI T1 • KOORDINAT TERSIMPAN", "STAGE 3 SAVED T1")
     }
 }
