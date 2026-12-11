@@ -95,7 +95,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         currentStatusText = "ENGINE SIAP"
-        Log.i(TAG, "SERVICE_CONNECTED component=${componentName.flattenToShortString()}")
+        Log.i(TAG, "SERVICE_CONNECTED package=$packageName class=${javaClass.name}")
     }
 
     override fun onDestroy() {
