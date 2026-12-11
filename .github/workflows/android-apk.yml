@@ -64,7 +64,14 @@ jobs:
           gcloud firebase test android models list --format=json > /tmp/firebase-models.json
           selection="$(jq -r '
             [ .[] | select((.form // "" | ascii_upcase) == "PHYSICAL") ] as $physical
-            | ([ "35", "34", "36", "33" ] | map(. as $v | ($physical | map(select((.supportedVersionIds // []) | map(tostring) | index($v)) | .id // .modelId) | .[0] // empty) | select(length > 0) | "\(.)/\(.)") | .[0] // empty)
+            | ([ "35", "34", "36", "33" ]
+               | map(. as $v
+                   | ($physical
+                      | map(select((.supportedVersionIds // []) | map(tostring) | index($v)) | (.id // .modelId))
+                      | .[0] // empty) as $model
+                   | select($model != null and $model != "")
+                   | "\($model)/\($v)")
+               | .[0] // empty)
           ' /tmp/firebase-models.json)"
           if [ -z "$selection" ]; then
             echo "No supported physical Firebase Test Lab device found for preferred Android API levels 35, 34, 36, or 33."
