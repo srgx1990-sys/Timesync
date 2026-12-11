@@ -40,6 +40,21 @@ class TimesyncCoreTest {
     }
 
     @Test
+    fun `WAR time lock cannot be acquired without a fresh NTP sync`() {
+        TimeSyncManager.initializeWithOffset(1234L)
+        assertFalse(TimeSyncManager.isWarTimeLocked)
+        assertFalse(TimeSyncManager.beginWarTimeLock())
+        assertFalse(TimeSyncManager.isWarTimeLocked)
+    }
+
+    @Test
+    fun `WAR time lock can always be released safely`() {
+        TimeSyncManager.initializeWithOffset(0L)
+        TimeSyncManager.endWarTimeLock()
+        assertFalse(TimeSyncManager.isWarTimeLocked)
+    }
+
+    @Test
     fun `target time parser rejects malformed and out of range values`() {
         TimeSyncManager.initializeWithOffset(0L)
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
