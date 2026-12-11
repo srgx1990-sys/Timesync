@@ -6,6 +6,7 @@ on:
       - astronaut-compose-device-test
       - astronaut-compose-engine-integration
       - feature/three-target-mode
+      - integration-target-modes-1-3
   workflow_dispatch:
 
 permissions:
