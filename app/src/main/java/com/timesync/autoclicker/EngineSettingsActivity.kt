@@ -178,7 +178,6 @@ class EngineSettingsActivity : AppCompatActivity() {
             clockOffsetMs = TimeSyncManager.lockedOffsetMs,
             t1CorrectionMs = binding.etT1Correction.text?.toString()?.toLongOrNull() ?: -35L,
             t1ToT2DelayMs = binding.etT1ToT2Delay.text?.toString()?.toLongOrNull() ?: 120L,
-            repeatIntervalMs = (binding.etRepeatInterval.text?.toString()?.toLongOrNull() ?: 100L).coerceIn(50L, 1_000L),
             puzzleEnabled = binding.cbShopeePuzzle.isChecked,
             autoStopOnPayment = true
         )
