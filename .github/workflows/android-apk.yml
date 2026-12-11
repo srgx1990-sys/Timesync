@@ -5,6 +5,7 @@ on:
     branches:
       - astronaut-compose-device-test
       - astronaut-compose-engine-integration
+      - t1-production-observability
   workflow_dispatch:
 
 permissions:
