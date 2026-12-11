@@ -123,13 +123,13 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="APLIKASI TARGET"
+                    android:text="MODE OPERASI WAR"
                     android:textColor="@color/text_secondary"
                     android:textSize="11sp"
                     android:textStyle="bold" />
 
                 <com.google.android.material.chip.ChipGroup
-                    android:id="@+id/chipGroupApp"
+                    android:id="@+id/chipGroupMode"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
@@ -137,26 +137,26 @@
                     app:singleSelection="true">
 
                     <com.google.android.material.chip.Chip
-                        android:id="@+id/chipShopeeLite"
+                        android:id="@+id/chipMode1"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:checked="true"
-                        android:text="Shopee Lite (T1)" />
+                        android:text="Mode 1 • T1" />
 
                     <com.google.android.material.chip.Chip
-                        android:id="@+id/chipShopee"
+                        android:id="@+id/chipMode2"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Shopee (T1+T2)" />
+                        android:text="Mode 2 • T1/T2" />
 
                     <com.google.android.material.chip.Chip
-                        android:id="@+id/chipTokopedia"
+                        android:id="@+id/chipMode3"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Tokopedia" />
+                        android:text="Mode 3 • T1/T2/T3" />
                 </com.google.android.material.chip.ChipGroup>
 
                 <TextView
@@ -164,7 +164,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="Shopee Lite aktif: mode 1 target utama (T1 ORDER) dengan interval default 180 ms."
+                    android:text="Mode 1: T1 berulang sesuai interval WAR."
                     android:textColor="@color/accent_cyan"
                     android:textSize="12sp" />
 
@@ -184,7 +184,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:checked="true"
-                    android:text="Aktifkan Pengaman Puzzle Shopee &amp; Shopee Lite (STOP TOTAL)"
+                    android:text="Aktifkan Pengaman Puzzle (STOP TOTAL)"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp" />
 
