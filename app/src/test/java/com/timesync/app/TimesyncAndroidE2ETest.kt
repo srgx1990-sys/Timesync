@@ -237,4 +237,27 @@ class TimesyncCoreTest {
         assertEquals(expected.t3Y, actual.t3Y)
     }
 
+
+    @Test
+    fun `each mode keeps its own repeat interval`() {
+        val context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("timesync_v3_prefs", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        val prefs = PrefsManager(context)
+        prefs.saveConfig(
+            TimesyncConfig(
+                mode = WarMode.MODE_3,
+                repeatIntervalMs = 300L,
+                mode1RepeatIntervalMs = 100L,
+                mode2RepeatIntervalMs = 175L,
+                mode3RepeatIntervalMs = 300L
+            )
+        )
+        val actual = prefs.loadConfig()
+        assertEquals(100L, actual.mode1RepeatIntervalMs)
+        assertEquals(175L, actual.mode2RepeatIntervalMs)
+        assertEquals(300L, actual.mode3RepeatIntervalMs)
+        assertEquals(300L, actual.repeatIntervalMs)
+    }
+
 }
