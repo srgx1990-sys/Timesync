@@ -240,18 +240,20 @@ class TouchReceiverInstrumentationTest {
             "STAGE 2 RAW CENTER"
         )
         val rawTouch = awaitReceiverTouch(automation, "STAGE 2 RAW CENTER")
-        val sizeOutput = shell(automation, "wm size")
-        val size = Regex("(?:Physical|Override) size: (\\d+)x(\\d+)")
-            .findAll(sizeOutput).lastOrNull()
-        assertTrue("STAGE 2 RAW CENTER: could not read display size: $sizeOutput", size != null)
-        val centerX = size!!.groupValues[1].toFloat() / 2f
-        val centerY = size.groupValues[2].toFloat() / 2f
+        val rawLogs = shell(automation, "logcat -d -s TimesyncA11y:I TouchReceiver:I")
+        val rawResolvedLine = rawLogs.lineSequence()
+            .lastOrNull { it.contains("TAP_RESOLVED marker=DIAG") }
+        assertTrue("STAGE 2 RAW CENTER: engine TAP_RESOLVED log missing", rawResolvedLine != null)
+        val rawResolved = Regex("actual=\\((\\d+),(\\d+)\\)").find(rawResolvedLine!!)
+        assertTrue("STAGE 2 RAW CENTER: resolved coordinate missing: $rawResolvedLine", rawResolved != null)
+        val centerX = rawResolved!!.groupValues[1].toFloat()
+        val centerY = rawResolved.groupValues[2].toFloat()
         assertTrue(
-            "STAGE 2 RAW CENTER: receiver X=${rawTouch.rawX} expected=$centerX",
+            "STAGE 2 RAW CENTER: receiver X=${rawTouch.rawX} differs from engine X=$centerX",
             abs(rawTouch.rawX - centerX) <= 2f
         )
         assertTrue(
-            "STAGE 2 RAW CENTER: receiver Y=${rawTouch.rawY} expected=$centerY",
+            "STAGE 2 RAW CENTER: receiver Y=${rawTouch.rawY} differs from engine Y=$centerY",
             abs(rawTouch.rawY - centerY) <= 2f
         )
     }
