@@ -209,10 +209,7 @@ class OverlayHudService : Service() {
                 Toast.makeText(this, "Sinkronkan waktu WIB terlebih dahulu dari aplikasi utama.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
-            if (packageManager.getLaunchIntentForPackage(latestConfig.targetApp.packageName) == null) {
-                Toast.makeText(this, "Aplikasi target belum terpasang.", Toast.LENGTH_LONG).show()
-                return@setOnClickListener
-            }
+            // Universal coordinate mode: selected app identity/install state is not a START gate.
             engine.startWarSession(latestConfig)
             // startWarSession validates synchronously; only accepted sessions lock markers.
             syncWarUiState()
