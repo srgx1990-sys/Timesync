@@ -158,9 +158,14 @@ class TimesyncAccessibilityService : AccessibilityService() {
             currentStatusText = "BUKA ${config.targetApp.displayName} TERLEBIH DAHULU"
             return
         }
+        if (!TimeSyncManager.beginWarTimeLock()) {
+            currentStatusText = "START DITOLAK • SINKRONISASI WAKTU TIDAK SIAP / SUDAH TERKUNCI"
+            return
+        }
         val targetEpochMs = try {
             TimeSyncManager.computeTargetEpochMs(config.targetTimeText, config.t1CorrectionMs)
         } catch (error: IllegalArgumentException) {
+            TimeSyncManager.endWarTimeLock()
             currentStatusText = error.message ?: "FORMAT JAM TIDAK VALID"
             return
         }
@@ -272,12 +277,12 @@ class TimesyncAccessibilityService : AccessibilityService() {
         currentOperationLabel = "SPAM"
         consecutiveFailedDispatches = 0
         completedTapCount = 0
-        currentStatusText = "SPAM T2 UNIVERSAL • 500 ms"
+        currentStatusText = "SPAM T2 UNIVERSAL • 250 ms"
         val loop = object : Runnable {
             override fun run() {
                 if (!isRunning || token != activeSessionToken || activeOperation != Operation.SPAM) return
                 dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat(), "T2") {
-                    if (isRunning && token == activeSessionToken) handler.postDelayed(this, 500L)
+                    if (isRunning && token == activeSessionToken) handler.postDelayed(this, 250L)
                 }
             }
         }
@@ -589,6 +594,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         activeGestureId = ++nextGestureId
         gestureInFlight = false
         OverlayHudService.setGesturePassThrough(false)
+        TimeSyncManager.endWarTimeLock()
         currentStatusText = reason
     }
 
