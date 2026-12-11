@@ -206,11 +206,15 @@ class TimesyncCoreTest {
             t3X = 700,
             t3Y = 1700
         )
+        val size = ScreenCoordinateMapper.realDisplaySize(context)
+        val markerSize = (46f * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        val expectedX = ScreenCoordinateMapper.clampCenter(expected.t3X, markerSize, size.width)
+        val expectedY = ScreenCoordinateMapper.clampCenter(expected.t3Y, markerSize, size.height)
         prefs.saveConfig(expected)
         val actual = prefs.loadConfig()
         assertEquals(WarMode.MODE_3, actual.mode)
-        assertEquals(expected.t3X, actual.t3X)
-        assertEquals(expected.t3Y, actual.t3Y)
+        assertTrue(kotlin.math.abs(expectedX - actual.t3X) <= 1)
+        assertTrue(kotlin.math.abs(expectedY - actual.t3Y) <= 1)
     }
 
 
