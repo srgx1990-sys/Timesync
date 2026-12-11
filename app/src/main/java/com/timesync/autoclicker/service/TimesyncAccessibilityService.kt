@@ -261,13 +261,19 @@ class TimesyncAccessibilityService : AccessibilityService() {
     /** Mode 1 repeats T1; Mode 2 repeats T2 after one T1; Mode 3 alternates T2/T3 after one T1. */
     private fun runWarClickLoop(config: TimesyncConfig, token: Long) {
         if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return
-        val firstRepeatTarget = config.mode.repeatingTargets.first()
-        if (config.mode.initialTargets.isEmpty()) {
-            repeatWarMarker(config, token, firstRepeatTarget)
+        val firstTarget = config.mode.initialTargets.firstOrNull() ?: "T1"
+        if (config.mode.repeatingTargets.isEmpty()) {
+            currentStatusText = "WAR • T1 ONE-SHOT"
+            dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat(), firstTarget) {
+                if (isRunning && token == activeSessionToken) {
+                    stopAutomation("WAR SELESAI • T1 SATU KALI")
+                }
+            }
             return
         }
+        val firstRepeatTarget = config.mode.repeatingTargets.first()
         currentStatusText = "WAR • T1 FIRST TAP"
-        dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat(), "T1") {
+        dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat(), firstTarget) {
             if (!isRunning || token != activeSessionToken) return@dispatchTap
             currentStatusText = "WAR • T1 SELESAI, MENUNGGU $firstRepeatTarget"
             handler.postDelayed({
