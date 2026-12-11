@@ -52,11 +52,11 @@ jobs:
           project_id: ${{ secrets.FIREBASE_PROJECT_ID }}
 
       - name: Set up gcloud
-        if: ${{ env.FIREBASE_PROJECT_ID != '' && env.GCP_SA_KEY != '' }}
+        if: ${{ env.FIREBASE_PROJECT_ID != '' && env.GCP_SA_KEY != '' && vars.ENABLE_FIREBASE_TEST_LAB == 'true' }}
         uses: google-github-actions/setup-gcloud@v2
 
       - name: Select a supported Firebase physical device
-        if: ${{ env.FIREBASE_PROJECT_ID != '' && env.GCP_SA_KEY != '' }}
+        if: ${{ env.FIREBASE_PROJECT_ID != '' && env.GCP_SA_KEY != '' && vars.ENABLE_FIREBASE_TEST_LAB == 'true' }}
         id: firebase-device
         shell: bash
         run: |
@@ -85,7 +85,7 @@ jobs:
           echo "Selected Firebase physical device: model=$model, Android API=$version"
 
       - name: Run Firebase instrumentation and preserve raw diagnostics
-        if: ${{ env.FIREBASE_PROJECT_ID != '' && env.GCP_SA_KEY != '' }}
+        if: ${{ env.FIREBASE_PROJECT_ID != '' && env.GCP_SA_KEY != '' && vars.ENABLE_FIREBASE_TEST_LAB == 'true' }}
         shell: bash
         run: |
           set +e
