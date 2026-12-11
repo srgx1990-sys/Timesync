@@ -10,7 +10,6 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.timesync.autoclicker.databinding.ActivityMainBinding
-import com.timesync.autoclicker.model.TargetApp
 import com.timesync.autoclicker.model.TimesyncConfig
 import com.timesync.autoclicker.model.WarMode
 import com.timesync.autoclicker.service.OverlayHudService
@@ -57,7 +56,7 @@ class EngineSettingsActivity : AppCompatActivity() {
     }
 
     private fun populateUiFromConfig(config: TimesyncConfig) {
-        when (config.targetApp) {
+        when (config.mode) {
             WarMode.MODE_1 -> binding.chipMode1.isChecked = true
             WarMode.MODE_2 -> binding.chipMode2.isChecked = true
             WarMode.MODE_3 -> binding.chipMode3.isChecked = true
@@ -96,7 +95,7 @@ class EngineSettingsActivity : AppCompatActivity() {
             }
         }
 
-        binding.chipGroupApp.setOnCheckedStateChangeListener { _, _ ->
+        binding.chipGroupMode.setOnCheckedStateChangeListener { _, _ ->
             if (binding.chipMode1.isChecked) {
                 binding.etRepeatInterval.setText("100")
             }
@@ -155,10 +154,10 @@ class EngineSettingsActivity : AppCompatActivity() {
 
     private fun collectConfigFromUi(): TimesyncConfig {
         val current = prefsManager.loadConfig()
-        val app = when {
-            binding.chipShopee.isChecked -> TargetApp.SHOPEE
-            binding.chipTokopedia.isChecked -> TargetApp.TOKOPEDIA
-            else -> TargetApp.SHOPEE_LITE
+        val mode = when {
+            binding.chipMode2.isChecked -> WarMode.MODE_2
+            binding.chipMode3.isChecked -> WarMode.MODE_3
+            else -> WarMode.MODE_1
         }
 
         return current.copy(
