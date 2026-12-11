@@ -175,7 +175,7 @@ class EngineSettingsActivity : AppCompatActivity() {
     private fun updateModeHints() {
         binding.tvAppModeHint.text = when {
             binding.chipMode1.isChecked ->
-                "Mode 1: T1 berulang sesuai interval WAR."
+                "Mode 1: T1 satu kali pada waktu target."
             binding.chipMode2.isChecked ->
                 "Mode 2: T1 satu kali, lalu T2 berulang setelah jeda."
             else ->
