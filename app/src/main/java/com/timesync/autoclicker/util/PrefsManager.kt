@@ -5,6 +5,7 @@ import android.util.DisplayMetrics
 import android.view.WindowManager
 import com.timesync.autoclicker.model.TargetApp
 import com.timesync.autoclicker.model.TimesyncConfig
+import com.timesync.autoclicker.model.WarMode
 
 /**
  * Screen coordinates are stored relative to the physical display pixel bounds.
@@ -47,6 +48,14 @@ object ScreenCoordinateMapper {
         val half = safeMarker / 2
         return center.coerceIn(half, safeExtent - (safeMarker - half))
     }
+
+    fun updateT3Coordinates(t3X: Int, t3Y: Int) {
+        val current = loadConfig()
+        val size = displaySize()
+        val editor = prefs.edit()
+        saveNormalizedCoordinates(editor, current.t1X, current.t1Y, current.t2X, current.t2Y, t3X, t3Y, size)
+        editor.apply()
+    }
 }
 
 class PrefsManager(context: Context) {
@@ -72,7 +81,7 @@ class PrefsManager(context: Context) {
 
     private fun saveNormalizedCoordinates(
         editor: android.content.SharedPreferences.Editor,
-        t1X: Int, t1Y: Int, t2X: Int, t2Y: Int,
+        t1X: Int, t1Y: Int, t2X: Int, t2Y: Int, t3X: Int, t3Y: Int,
         size: ScreenSize
     ) {
         val marker = markerSizePx()
@@ -80,20 +89,26 @@ class PrefsManager(context: Context) {
         val safeT1Y = ScreenCoordinateMapper.clampCenter(t1Y, marker, size.height)
         val safeT2X = ScreenCoordinateMapper.clampCenter(t2X, marker, size.width)
         val safeT2Y = ScreenCoordinateMapper.clampCenter(t2Y, marker, size.height)
+        val safeT3X = ScreenCoordinateMapper.clampCenter(t3X, marker, size.width)
+        val safeT3Y = ScreenCoordinateMapper.clampCenter(t3Y, marker, size.height)
         editor
             .putFloat("t1ScreenNormX", ScreenCoordinateMapper.normalize(safeT1X, size.width))
             .putFloat("t1ScreenNormY", ScreenCoordinateMapper.normalize(safeT1Y, size.height))
             .putFloat("t2ScreenNormX", ScreenCoordinateMapper.normalize(safeT2X, size.width))
             .putFloat("t2ScreenNormY", ScreenCoordinateMapper.normalize(safeT2Y, size.height))
+            .putFloat("t3ScreenNormX", ScreenCoordinateMapper.normalize(safeT3X, size.width))
+            .putFloat("t3ScreenNormY", ScreenCoordinateMapper.normalize(safeT3Y, size.height))
             // Keep legacy pixel keys for compatibility with older app versions.
             .putInt("t1X", safeT1X).putInt("t1Y", safeT1Y)
             .putInt("t2X", safeT2X).putInt("t2Y", safeT2Y)
+            .putInt("t3X", safeT3X).putInt("t3Y", safeT3Y)
     }
 
     fun saveConfig(config: TimesyncConfig) {
         val size = displaySize()
         val editor = prefs.edit()
             .putString("targetApp", config.targetApp.name)
+            .putString("warMode", config.mode.name)
             .putString("targetTimeText", config.targetTimeText)
             .putLong("clockOffsetMs", config.clockOffsetMs)
             .putLong("t1CorrectionMs", config.t1CorrectionMs)
@@ -104,13 +119,16 @@ class PrefsManager(context: Context) {
             .putInt("puzzleStartX", config.puzzleStartX)
             .putInt("puzzleEndX", config.puzzleEndX)
             .putInt("puzzleY", config.puzzleY)
-        saveNormalizedCoordinates(editor, config.t1X, config.t1Y, config.t2X, config.t2Y, size)
+        saveNormalizedCoordinates(editor, config.t1X, config.t1Y, config.t2X, config.t2Y, config.t3X, config.t3Y, size)
         editor.apply()
     }
 
     fun loadConfig(): TimesyncConfig {
         val appName = prefs.getString("targetApp", TargetApp.SHOPEE_LITE.name) ?: TargetApp.SHOPEE_LITE.name
         val targetApp = runCatching { TargetApp.valueOf(appName) }.getOrDefault(TargetApp.SHOPEE_LITE)
+        val legacyMode = if (targetApp.singleTargetDefault) WarMode.MODE_1 else WarMode.MODE_2
+        val mode = runCatching { WarMode.valueOf(prefs.getString("warMode", legacyMode.name) ?: legacyMode.name) }
+            .getOrDefault(legacyMode)
         val size = displaySize()
 
         // Use new physical-screen keys. Old density-dependent normalized keys are
@@ -119,16 +137,22 @@ class PrefsManager(context: Context) {
         val t1NormY = normalized("t1ScreenNormY", "t1Y", 0.78f, size.height)
         val t2NormX = normalized("t2ScreenNormX", "t2X", 0.76f, size.width)
         val t2NormY = normalized("t2ScreenNormY", "t2Y", 0.85f, size.height)
+        val t3NormX = normalized("t3ScreenNormX", "t3X", 0.50f, size.width)
+        val t3NormY = normalized("t3ScreenNormY", "t3Y", 0.68f, size.height)
 
         if (!prefs.contains("t1ScreenNormX") || !prefs.contains("t1ScreenNormY") ||
-            !prefs.contains("t2ScreenNormX") || !prefs.contains("t2ScreenNormY")) {
+            !prefs.contains("t2ScreenNormX") || !prefs.contains("t2ScreenNormY") ||
+            !prefs.contains("t3ScreenNormX") || !prefs.contains("t3ScreenNormY")) {
             prefs.edit()
                 .putFloat("t1ScreenNormX", t1NormX).putFloat("t1ScreenNormY", t1NormY)
                 .putFloat("t2ScreenNormX", t2NormX).putFloat("t2ScreenNormY", t2NormY)
+                .putFloat("t3ScreenNormX", t3NormX).putFloat("t3ScreenNormY", t3NormY)
+                .putString("warMode", mode.name)
                 .apply()
         }
 
         return TimesyncConfig(
+            mode = mode,
             targetApp = targetApp,
             targetTimeText = prefs.getString("targetTimeText", "12:00:00:000") ?: "12:00:00:000",
             clockOffsetMs = prefs.getLong("clockOffsetMs", 0L),
@@ -149,6 +173,12 @@ class PrefsManager(context: Context) {
             t2Y = ScreenCoordinateMapper.clampCenter(
                 ScreenCoordinateMapper.toPixel(t2NormY, size.height), markerSizePx(), size.height
             ),
+            t3X = ScreenCoordinateMapper.clampCenter(
+                ScreenCoordinateMapper.toPixel(t3NormX, size.width), markerSizePx(), size.width
+            ),
+            t3Y = ScreenCoordinateMapper.clampCenter(
+                ScreenCoordinateMapper.toPixel(t3NormY, size.height), markerSizePx(), size.height
+            ),
             puzzleStartX = prefs.getInt("puzzleStartX", (size.width * 0.22f).toInt()).coerceIn(1, size.width - 1),
             puzzleEndX = prefs.getInt("puzzleEndX", (size.width * 0.78f).toInt()).coerceIn(1, size.width - 1),
             puzzleY = prefs.getInt("puzzleY", (size.height * 0.58f).toInt()).coerceIn(1, size.height - 1)
@@ -158,7 +188,7 @@ class PrefsManager(context: Context) {
     fun updateCoordinates(t1X: Int, t1Y: Int, t2X: Int, t2Y: Int) {
         val size = displaySize()
         val editor = prefs.edit()
-        saveNormalizedCoordinates(editor, t1X, t1Y, t2X, t2Y, size)
+        saveNormalizedCoordinates(editor, t1X, t1Y, t2X, t2Y, loadConfig().t3X, loadConfig().t3Y, size)
         editor.apply()
     }
 }
