@@ -84,9 +84,12 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Selected Firebase physical device: model=$model, Android API=$version"
 
-      - name: Run touch receiver instrumentation test on Firebase physical device
+      - name: Run Firebase instrumentation and preserve raw diagnostics
         if: ${{ env.FIREBASE_PROJECT_ID != '' && env.GCP_SA_KEY != '' }}
+        shell: bash
         run: |
+          set +e
+          set -o pipefail
           gcloud firebase test android run \
             --type instrumentation \
             --app touchreceiver/build/outputs/apk/debug/touchreceiver-debug.apk \
@@ -95,7 +98,30 @@ jobs:
             --device model=${{ steps.firebase-device.outputs.model }},version=${{ steps.firebase-device.outputs.version }},orientation=portrait \
             --timeout 5m \
             --results-history-name="Timesync Touch Receiver Diagnostic" \
-            --client-details matrixLabel=Timesync_Touch_Receiver_Instrumentation
+            --client-details matrixLabel=Timesync_Touch_Receiver_Instrumentation 2>&1 | tee firebase-testlab.log
+          test_exit=${PIPESTATUS[0]}
+          results_path="$(sed -nE 's#.*storage/browser/([^]]+).*#\1#p' firebase-testlab.log | tail -n 1)"
+          if [ -n "$results_path" ]; then
+            results_uri="gs://$results_path"
+            echo "Firebase raw results: $results_uri"
+            mkdir -p firebase-results
+            gcloud storage cp --recursive "$results_uri" firebase-results/ 2>&1 | tee firebase-download.log
+          else
+            echo "Could not extract Firebase GCS results path from CLI output." | tee firebase-download.log
+          fi
+          exit "$test_exit"
+
+      - name: Upload Firebase instrumentation diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Firebase-instrumentation-diagnostics
+          path: |
+            firebase-testlab.log
+            firebase-download.log
+            firebase-results/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Verify receiver touch in GitHub emulator (fallback when Firebase is not configured)
         if: ${{ env.FIREBASE_PROJECT_ID == '' || env.GCP_SA_KEY == '' }}
