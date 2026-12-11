@@ -13,19 +13,18 @@ import androidx.appcompat.app.AppCompatActivity
 import com.timesync.autoclicker.service.TimesyncAccessibilityService
 
 /**
- * Diagnostic-only launcher. It launches the independent receiver first, then
- * dispatches exactly one gesture at the physical display center.
- * It never starts WAR, SPAM, schedules, or target sequences.
+ * Diagnostic-only launcher. It opens the independent receiver first, then
+ * dispatches one raw-center, saved-T1, or saved-T2 gesture.
  */
 class TouchDiagnosticActivity : AppCompatActivity() {
     private lateinit var status: TextView
-    private lateinit var sendButton: Button
+    private lateinit var actionButtons: List<Button>
     private val handler = Handler(Looper.getMainLooper())
 
     private val statusTicker = object : Runnable {
         override fun run() {
             status.text = "ENGINE: ${TimesyncAccessibilityService.currentStatusText}"
-            sendButton.isEnabled = !TimesyncAccessibilityService.isRunning
+            actionButtons.forEach { it.isEnabled = !TimesyncAccessibilityService.isRunning }
             handler.postDelayed(this, 250L)
         }
     }
@@ -46,7 +45,7 @@ class TouchDiagnosticActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
         }
         val explanation = TextView(this).apply {
-            text = "Pastikan Touch Receiver sudah terpasang dan Accessibility Timesync aktif. Tombol ini membuka aplikasi penerima, lalu mengirim tepat SATU gesture ke tengah layar. Tidak menjalankan WAR, SPAM, jadwal, atau loop."
+            text = "Pilih satu pengujian. Timesync membuka Touch Receiver, menunggu receiver aktif, lalu mengirim SATU gesture. T1/T2 memakai koordinat tersimpan dan resolver marker yang sama seperti mesin utama. Tidak menjalankan WAR atau SPAM."
             textSize = 14f
             setTextColor(0xFFD0D7E2.toInt())
             gravity = Gravity.CENTER
@@ -58,20 +57,32 @@ class TouchDiagnosticActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setPadding(0, 12, 0, 20)
         }
-        sendButton = Button(this).apply {
-            text = "BUKA RECEIVER + KIRIM 1 SENTUHAN"
-            setOnClickListener { launchReceiverAndSendOneTap() }
+        val centerButton = Button(this).apply {
+            text = "UJI RAW • TENGAH LAYAR"
+            setOnClickListener { launchReceiverAndSendTap("CENTER") }
         }
+        val t1Button = Button(this).apply {
+            text = "UJI T1 • KOORDINAT TERSIMPAN"
+            setOnClickListener { launchReceiverAndSendTap("T1") }
+        }
+        val t2Button = Button(this).apply {
+            text = "UJI T2 • KOORDINAT TERSIMPAN"
+            setOnClickListener { launchReceiverAndSendTap("T2") }
+        }
+        actionButtons = listOf(centerButton, t1Button, t2Button)
         root.addView(heading, LinearLayout.LayoutParams(-1, -2))
         root.addView(explanation, LinearLayout.LayoutParams(-1, -2))
         root.addView(status, LinearLayout.LayoutParams(-1, -2))
-        root.addView(sendButton, LinearLayout.LayoutParams(-1, -2))
+        actionButtons.forEach { button ->
+            root.addView(button, LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = 10
+            })
+        }
         setContentView(root)
     }
 
-    private fun launchReceiverAndSendOneTap() {
-        val engine = TimesyncAccessibilityService.instance
-        if (engine == null) {
+    private fun launchReceiverAndSendTap(mode: String) {
+        if (TimesyncAccessibilityService.instance == null) {
             Toast.makeText(this, "Aktifkan Accessibility Service Timesync terlebih dahulu.", Toast.LENGTH_LONG).show()
             return
         }
@@ -87,29 +98,32 @@ class TouchDiagnosticActivity : AppCompatActivity() {
         val x = metrics.widthPixels / 2f
         val y = metrics.heightPixels / 2f
 
-        sendButton.isEnabled = false
+        actionButtons.forEach { it.isEnabled = false }
         status.text = "MEMBUKA RECEIVER • MENUNGGU 1,5 DETIK..."
         try {
             startActivity(receiverIntent)
         } catch (error: Exception) {
-            sendButton.isEnabled = true
             status.text = "GAGAL MEMBUKA RECEIVER: ${error.javaClass.simpleName}"
+            actionButtons.forEach { it.isEnabled = true }
             return
         }
 
-        // Receiver must become the foreground window before Accessibility injects.
         handler.postDelayed({
             val activeEngine = TimesyncAccessibilityService.instance
             if (activeEngine == null) {
                 status.text = "SERVICE ACCESSIBILITY TERPUTUS"
-                sendButton.isEnabled = true
+                actionButtons.forEach { it.isEnabled = true }
                 return@postDelayed
             }
-            status.text = "MENGIRIM SATU GESTURE @${x.toInt()},${y.toInt()}"
-            activeEngine.startDiagnosticTap(x, y)
+            status.text = "MENGIRIM $mode..."
+            when (mode) {
+                "T1" -> activeEngine.startDiagnosticTargetTap("T1")
+                "T2" -> activeEngine.startDiagnosticTargetTap("T2")
+                else -> activeEngine.startDiagnosticTap(x, y)
+            }
             handler.postDelayed({
-                status.text = "HASIL ENGINE: ${TimesyncAccessibilityService.currentStatusText}\nPeriksa event di Touch Receiver."
-                sendButton.isEnabled = true
+                status.text = "HASIL ENGINE: ${TimesyncAccessibilityService.currentStatusText}\nPeriksa ACTION_DOWN/ACTION_UP di Touch Receiver."
+                actionButtons.forEach { it.isEnabled = true }
             }, 1_200L)
         }, 1_500L)
     }
