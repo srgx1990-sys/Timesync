@@ -62,6 +62,10 @@ class TouchReceiverActivity : Activity() {
         private var lastAction = "Belum ada sentuhan"
         private var lastRawX = 0f
         private var lastRawY = 0f
+
+        init {
+            contentDescription = "events=0;last=none"
+        }
         private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
 
         private fun deviceInfo(): String {
@@ -117,6 +121,7 @@ class TouchReceiverActivity : Activity() {
                     "action=$actionName,rawX=${event.rawX},rawY=${event.rawY}," +
                     "localX=${event.x},localY=${event.y},pressure=${event.pressure}"
             )
+            contentDescription = "events=${events.size};last=$actionName"
             if (event.actionMasked == MotionEvent.ACTION_UP &&
                 event.x < width * 0.72f && event.y > height - 90f
             ) {
