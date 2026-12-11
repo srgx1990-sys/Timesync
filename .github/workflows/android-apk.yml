@@ -115,13 +115,28 @@ jobs:
         if: always()
         shell: bash
         run: |
-          if [ -d firebase-results ]; then
-            find firebase-results -depth -name '*:*' -print0 | while IFS= read -r -d '' path; do
-              safe_path="$(printf '%s' "$path" | tr ':' '_')"
-              mv "$path" "$safe_path"
-            done
-            find firebase-results -maxdepth 4 -type f -printf '%p (%s bytes)\\n' | head -200
-          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+
+          source = Path("firebase-results")
+          destination = Path("firebase-results-normalized")
+          if source.exists():
+              for item in source.rglob("*"):
+                  relative = item.relative_to(source)
+                  safe_relative = Path(*(part.replace(":", "_") for part in relative.parts))
+                  target = destination / safe_relative
+                  if item.is_dir():
+                      target.mkdir(parents=True, exist_ok=True)
+                  elif item.is_file():
+                      target.parent.mkdir(parents=True, exist_ok=True)
+                      shutil.copy2(item, target)
+          print("Normalized Firebase result files:")
+          if destination.exists():
+              for item in destination.rglob("*"):
+                  if item.is_file():
+                      print(f"{item} ({item.stat().st_size} bytes)")
+          PY
 
       - name: Upload Firebase instrumentation diagnostics
         if: always()
@@ -131,7 +146,7 @@ jobs:
           path: |
             firebase-testlab.log
             firebase-download.log
-            firebase-results/
+            firebase-results-normalized/
           if-no-files-found: warn
           retention-days: 14
 
