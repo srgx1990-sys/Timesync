@@ -1,10 +1,8 @@
-name: Build Timesync v3 APK and Tests
+name: Build Timesync Touch Diagnostic APKs
 
 on:
   push:
     branches:
-      - v3-complete
-      - integration-war-test-spam-500ms
       - touch-diagnostic-isolated
   workflow_dispatch:
 
@@ -12,7 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  verify-and-build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source
@@ -37,27 +35,37 @@ jobs:
       - name: Install Android SDK packages
         run: sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Run unit tests
+      - name: Run all unit tests
         run: gradle --no-daemon testDebugUnitTest
 
       - name: Upload unit test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Timesync-v3-test-reports
+          name: Touch-diagnostic-test-reports
           path: |
             app/build/reports/tests/testDebugUnitTest/
             app/build/test-results/testDebugUnitTest/
+            touchreceiver/build/reports/tests/testDebugUnitTest/
+            touchreceiver/build/test-results/testDebugUnitTest/
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 14
 
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+      - name: Build both diagnostic APKs
+        run: gradle --no-daemon :app:assembleDebug :touchreceiver:assembleDebug
 
-      - name: Upload APK
+      - name: Upload Timesync diagnostic APK
         uses: actions/upload-artifact@v4
         with:
-          name: Timesync-v3-debug-apk
+          name: Timesync-Diagnostic-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload independent Touch Receiver APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Touch-Receiver-APK
+          path: touchreceiver/build/outputs/apk/debug/touchreceiver-debug.apk
           if-no-files-found: error
           retention-days: 14
