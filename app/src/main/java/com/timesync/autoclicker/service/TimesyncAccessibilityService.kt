@@ -41,9 +41,8 @@ class TimesyncAccessibilityService : AccessibilityService() {
             currentStatusText = message
         }
 
-        /** TEST is a universal coordinate check; WAR/SPAM remain bound to the selected app. */
-        internal fun shouldEnforceTargetPackage(operation: String): Boolean =
-            operation != "TEST" && operation != "SPAM"
+        /** Coordinate modes are universal; app identity never decides whether a gesture may run. */
+        internal fun shouldEnforceTargetPackage(operation: String): Boolean = false
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -154,10 +153,8 @@ class TimesyncAccessibilityService : AccessibilityService() {
             currentStatusText = "SYNC NTP BMKG TERLEBIH DAHULU"
             return
         }
-        if (!isConfiguredTargetForeground(config)) {
-            currentStatusText = "BUKA ${config.targetApp.displayName} TERLEBIH DAHULU"
-            return
-        }
+        // WAR is coordinate/mode driven. Do not bind it to a specific installed app
+        // or package name; the user opens the desired screen before pressing START.
         if (!TimeSyncManager.beginWarTimeLock()) {
             currentStatusText = "START DITOLAK • SINKRONISASI WAKTU TIDAK SIAP / SUDAH TERKUNCI"
             return
@@ -170,7 +167,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
             return
         }
 
-        activeTargetPackage = config.targetApp.packageName
+        activeTargetPackage = null
         activeConfig = config
         activeSessionToken = SystemClock.elapsedRealtime()
         isRunning = true
@@ -180,7 +177,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         val token = activeSessionToken
         activeOperation = Operation.WAR
         currentOperationLabel = "WAR"
-        currentStatusText = "WAR TERJADWAL → ${config.targetTimeText}"
+        currentStatusText = "WAR UNIVERSAL TERJADWAL → ${config.targetTimeText}"
 
         if (config.targetApp.singleTargetDefault) {
             scheduleShopeeWarWindow(config, token, targetEpochMs)
@@ -566,15 +563,12 @@ class TimesyncAccessibilityService : AccessibilityService() {
         recordGestureDispatch(dispatchGesture(gesture, null, null))
     }
 
-    private fun isConfiguredTargetForeground(config: TimesyncConfig): Boolean =
-        rootInActiveWindow?.packageName?.toString() == config.targetApp.packageName
-
     private fun isTargetStillForeground(): Boolean {
         if (!isRunning) return false
-        val expected = activeTargetPackage
-        val actual = rootInActiveWindow?.packageName?.toString()
-        if (expected == null || actual != expected) {
-            stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
+        // Universal mode only requires a readable foreground window. Package identity
+        // is not a condition for sending T1/T2; safety guards remain app-specific.
+        if (rootInActiveWindow == null) {
+            stopAutomation("AUTO-STOP: JENDELA AKTIF TIDAK TERSEDIA")
             return false
         }
         return true
