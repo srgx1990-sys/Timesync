@@ -105,7 +105,10 @@ class PrefsManager(context: Context) {
             .putLong("clockOffsetMs", config.clockOffsetMs)
             .putLong("t1CorrectionMs", config.t1CorrectionMs)
             .putLong("t1ToT2DelayMs", config.t1ToT2DelayMs)
-            .putLong("repeatIntervalMs", config.repeatIntervalMs.coerceIn(50L, 1_000L))
+             .putLong("repeatIntervalMs", config.repeatIntervalMs.coerceIn(50L, 1_000L))
+            .putLong("mode1RepeatIntervalMs", (if (config.mode == WarMode.MODE_1) config.repeatIntervalMs else config.mode1RepeatIntervalMs).coerceIn(50L, 1_000L))
+            .putLong("mode2RepeatIntervalMs", (if (config.mode == WarMode.MODE_2) config.repeatIntervalMs else config.mode2RepeatIntervalMs).coerceIn(50L, 1_000L))
+            .putLong("mode3RepeatIntervalMs", (if (config.mode == WarMode.MODE_3) config.repeatIntervalMs else config.mode3RepeatIntervalMs).coerceIn(50L, 1_000L))
             .putBoolean("puzzleEnabled", config.puzzleEnabled)
             .putBoolean("autoStopOnPayment", config.autoStopOnPayment)
             .putInt("puzzleStartX", config.puzzleStartX)
@@ -143,6 +146,15 @@ class PrefsManager(context: Context) {
                 .apply()
         }
 
+        val mode1Interval = prefs.getLong("mode1RepeatIntervalMs", 100L).coerceIn(50L, 1_000L)
+        val mode2Interval = prefs.getLong("mode2RepeatIntervalMs", 100L).coerceIn(50L, 1_000L)
+        val mode3Interval = prefs.getLong("mode3RepeatIntervalMs", 100L).coerceIn(50L, 1_000L)
+        val activeInterval = when (mode) {
+            WarMode.MODE_1 -> mode1Interval
+            WarMode.MODE_2 -> mode2Interval
+            WarMode.MODE_3 -> mode3Interval
+        }
+
         return TimesyncConfig(
             mode = mode,
             targetApp = targetApp,
@@ -150,7 +162,10 @@ class PrefsManager(context: Context) {
             clockOffsetMs = prefs.getLong("clockOffsetMs", 0L),
             t1CorrectionMs = prefs.getLong("t1CorrectionMs", -35L),
             t1ToT2DelayMs = prefs.getLong("t1ToT2DelayMs", 120L),
-            repeatIntervalMs = prefs.getLong("repeatIntervalMs", 100L).coerceIn(50L, 1_000L),
+            repeatIntervalMs = activeInterval,
+            mode1RepeatIntervalMs = mode1Interval,
+            mode2RepeatIntervalMs = mode2Interval,
+            mode3RepeatIntervalMs = mode3Interval,
             puzzleEnabled = prefs.getBoolean("puzzleEnabled", true),
             autoStopOnPayment = prefs.getBoolean("autoStopOnPayment", true),
             t1X = ScreenCoordinateMapper.clampCenter(
