@@ -211,11 +211,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         consecutiveFailedDispatches = 0
         completedTapCount = 0
 
-        val markers = when (config.mode) {
-            WarMode.MODE_1 -> listOf("T1")
-            WarMode.MODE_2 -> listOf("T1", "T2")
-            WarMode.MODE_3 -> listOf("T1", "T2", "T3")
-        }
+        val markers = listOf("T1") + config.mode.repeatingTargets.take(2)
         fun dispatchAt(index: Int) {
             if (!isRunning || token != activeSessionToken) return
             val marker = markers[index]
@@ -265,17 +261,18 @@ class TimesyncAccessibilityService : AccessibilityService() {
     /** Mode 1 repeats T1; Mode 2 repeats T2 after one T1; Mode 3 alternates T2/T3 after one T1. */
     private fun runWarClickLoop(config: TimesyncConfig, token: Long) {
         if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return
-        if (config.mode == WarMode.MODE_1) {
-            repeatWarMarker(config, token, "T1")
+        val firstRepeatTarget = config.mode.repeatingTargets.first()
+        if (config.mode.initialTargets.isEmpty()) {
+            repeatWarMarker(config, token, firstRepeatTarget)
             return
         }
         currentStatusText = "WAR • T1 FIRST TAP"
         dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat(), "T1") {
             if (!isRunning || token != activeSessionToken) return@dispatchTap
-            currentStatusText = "WAR • T1 SELESAI, MENUNGGU T2"
+            currentStatusText = "WAR • T1 SELESAI, MENUNGGU $firstRepeatTarget"
             handler.postDelayed({
                 if (!isRunning || token != activeSessionToken) return@postDelayed
-                repeatWarMarker(config, token, "T2")
+                repeatWarMarker(config, token, firstRepeatTarget)
             }, config.t1ToT2DelayMs.coerceAtLeast(30L))
         }
     }
@@ -289,19 +286,17 @@ class TimesyncAccessibilityService : AccessibilityService() {
 
     private fun repeatWarMarker(config: TimesyncConfig, token: Long, firstMarker: String) {
         val intervalMs = config.repeatIntervalMs.coerceIn(50L, 1_000L)
-        var nextMarker = firstMarker
+        var nextIndex = config.mode.repeatingTargets.indexOf(firstMarker).coerceAtLeast(0)
         val loop = object : Runnable {
             override fun run() {
                 if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return
-                val marker = nextMarker
+                val marker = config.mode.repeatingTargets[nextIndex]
                 val point = targetCoordinates(config, marker)
                 val cycleStartedAt = SystemClock.elapsedRealtime()
                 currentStatusText = "WAR • $marker"
                 dispatchTap(point.first, point.second, marker) {
                     if (!isRunning || token != activeSessionToken) return@dispatchTap
-                    if (config.mode == WarMode.MODE_3) {
-                        nextMarker = if (marker == "T2") "T3" else "T2"
-                    }
+                    nextIndex = (nextIndex + 1) % config.mode.repeatingTargets.size
                     val remaining = intervalMs - (SystemClock.elapsedRealtime() - cycleStartedAt)
                     handler.postDelayed(this, remaining.coerceAtLeast(0L))
                 }
