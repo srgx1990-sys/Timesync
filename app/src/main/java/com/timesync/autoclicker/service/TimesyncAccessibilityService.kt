@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -21,6 +22,7 @@ import com.timesync.autoclicker.util.TimeSyncManager
 class TimesyncAccessibilityService : AccessibilityService() {
 
     companion object {
+        private const val TAG = "TimesyncA11y"
         @Volatile
         var instance: TimesyncAccessibilityService? = null
             private set
@@ -93,6 +95,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         currentStatusText = "ENGINE SIAP"
+        Log.i(TAG, "SERVICE_CONNECTED component=${componentName.flattenToShortString()}")
     }
 
     override fun onDestroy() {
@@ -113,6 +116,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         // because a WebView, game, or system surface exposes no accessibility root.
         if (activeOperation == Operation.TEST || activeOperation == Operation.DIAGNOSTIC) return
         val root = rootInActiveWindow ?: run {
+            Log.w(TAG, "GESTURE_GUARD_BLOCKED reason=ROOT_WINDOW_NULL operation=${activeOperation.name}")
             stopAutomation("AUTO-STOP: JENDELA TARGET TIDAK TERSEDIA")
             return
         }
@@ -149,13 +153,16 @@ class TimesyncAccessibilityService : AccessibilityService() {
     }
 
     fun startWarSession(config: TimesyncConfig) {
+        Log.i(TAG, "WAR_START target=${config.targetApp.packageName} singleTarget=${config.targetApp.singleTargetDefault} t1=(${config.t1X},${config.t1Y}) ntpReady=${TimeSyncManager.isSyncReady}")
         stopAutomation("RESET")
         if (!TimeSyncManager.isSyncReady) {
             currentStatusText = "SYNC NTP BMKG TERLEBIH DAHULU"
+            Log.w(TAG, "WAR_BLOCKED reason=NTP_NOT_READY")
             return
         }
         if (!isConfiguredTargetForeground(config)) {
             currentStatusText = "BUKA ${config.targetApp.displayName} TERLEBIH DAHULU"
+            Log.w(TAG, "WAR_BLOCKED reason=TARGET_NOT_FOREGROUND expected=${config.targetApp.packageName} actual=${rootInActiveWindow?.packageName}")
             return
         }
         val targetEpochMs = try {
@@ -200,9 +207,8 @@ class TimesyncAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Mode 1-target (Shopee Lite): pada detik 00 tekan T1 sebagai refresh,
-     * lalu spam T1 pada tombol/koordinat yang sama sesuai repeatIntervalMs
-     * sampai akhir detik 05. Tidak ada deteksi popup dan tidak ada T2.
+     * Single-target mode performs exactly one T1 gesture at the scheduled time.
+     * It must not repeat T1 during the following seconds.
      */
     private fun scheduleShopeeWarWindow(
         config: TimesyncConfig,
@@ -210,30 +216,24 @@ class TimesyncAccessibilityService : AccessibilityService() {
         targetEpochMs: Long,
     ) {
         val delayUntilTarget = (targetEpochMs - TimeSyncManager.currentWibEpochMs()).coerceAtLeast(0L)
-        val intervalMs = config.repeatIntervalMs.coerceAtLeast(80L)
-        val endElapsedMs = SystemClock.elapsedRealtime() + delayUntilTarget + 6_000L
+        Log.i(TAG, "T1_SCHEDULED delayMs=$delayUntilTarget targetEpochMs=$targetEpochMs point=(${config.t1X},${config.t1Y})")
 
         handler.postDelayed({
-            if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return@postDelayed
-            currentStatusText = "WAR • T1 REFRESH / SPAM 00–05"
-            val repeatT1 = object : Runnable {
-                override fun run() {
-                    if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return
-                    val now = SystemClock.elapsedRealtime()
-                    if (now >= endElapsedMs) {
-                        stopAutomation("WAR SELESAI • T1 SPAM 00–05")
-                        return
-                    }
-                    // Satu gesture diselesaikan sebelum siklus berikutnya dimulai.
-                    dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat(), "T1") {
-                        if (!isRunning || token != activeSessionToken) return@dispatchTap
-                        val remaining = (intervalMs - 60L).coerceAtLeast(0L)
-                        handler.postDelayed(this, remaining)
-                    }
+            if (!isRunning || token != activeSessionToken) {
+                Log.w(TAG, "T1_ABORT reason=SESSION_CHANGED")
+                return@postDelayed
+            }
+            if (!isTargetStillForeground()) {
+                Log.w(TAG, "T1_ABORT reason=TARGET_NOT_FOREGROUND")
+                return@postDelayed
+            }
+            currentStatusText = "WAR • T1 EXECUTING"
+            Log.i(TAG, "T1_TRIGGER point=(${config.t1X},${config.t1Y})")
+            dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat(), "T1") {
+                if (isRunning && token == activeSessionToken) {
+                    stopAutomation("WAR SELESAI • T1 ANDROID CALLBACK COMPLETED")
                 }
             }
-            // Klik pertama tepat pada awal detik target (detik 00).
-            repeatT1.run()
         }, delayUntilTarget)
     }
 
@@ -473,6 +473,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         if (shouldEnforceTargetPackage(activeOperation.name) &&
             foregroundPackage != activeTargetPackage
         ) {
+            Log.w(TAG, "GESTURE_GUARD_BLOCKED reason=PACKAGE_MISMATCH expected=$activeTargetPackage actual=$foregroundPackage operation=${activeOperation.name}")
             stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
             return false
         }
@@ -517,7 +518,11 @@ class TimesyncAccessibilityService : AccessibilityService() {
      * Android reports gesture completion, not whether the target app handled ACTION_UP.
      */
     private fun dispatchTap(x: Float, y: Float, marker: String, onFinished: (() -> Unit)? = null) {
-        if (!isRunning) return
+        if (!isRunning) {
+            Log.w(TAG, "TAP_DROP reason=NOT_RUNNING marker=$marker")
+            return
+        }
+        Log.i(TAG, "TAP_ENQUEUE marker=$marker raw=(${x.toInt()},${y.toInt()}) operation=${activeOperation.name} session=$activeSessionToken")
         pendingTaps.addLast(PendingTap(x, y, activeSessionToken, marker, onFinished))
         dispatchNextTap()
     }
@@ -529,7 +534,10 @@ class TimesyncAccessibilityService : AccessibilityService() {
             dispatchNextTap()
             return
         }
-        if (!guardBeforeGesture()) return
+        if (!guardBeforeGesture()) {
+            Log.w(TAG, "TAP_BLOCKED marker=${tap.marker} reason=GUARD")
+            return
+        }
 
         // Resolve against the marker actual screen center at dispatch time.
         // This prevents stale persisted pixels/window offsets from making the
@@ -539,6 +547,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         } else tap.x to tap.y
         val tapX = targetPoint.first
         val tapY = targetPoint.second
+        Log.i(TAG, "TAP_RESOLVED marker=${tap.marker} stored=(${tap.x.toInt()},${tap.y.toInt()}) actual=(${tapX.toInt()},${tapY.toInt()})")
 
         // Android defines a zero-length stroke (moveTo only) as a stationary tap.
         val path = Path().apply { moveTo(tapX, tapY) }
@@ -549,6 +558,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
         // Never send a gesture if any overlay failed to become genuinely
         // touch-transparent. A swallowed WindowManager exception is unsafe.
         if (!OverlayHudService.setGesturePassThrough(true)) {
+            Log.e(TAG, "OVERLAY_PASSTHROUGH_FAILED marker=${tap.marker}")
             stopAutomation("AUTO-STOP: OVERLAY GAGAL PASS-THROUGH")
             return
         }
@@ -561,6 +571,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
                 if (activeGestureId != gestureId) return
                 gestureInFlight = false
                 val overlayRestored = OverlayHudService.setGesturePassThrough(false)
+                Log.i(TAG, "GESTURE_CALLBACK marker=${tap.marker} completed=$completed point=(${tapX.toInt()},${tapY.toInt()}) session=${tap.sessionToken} activeSession=$activeSessionToken overlayRestored=$overlayRestored")
                 if (tap.sessionToken == activeSessionToken && isRunning) {
                     if (completed) {
                         completedTapCount++
@@ -594,12 +605,14 @@ class TimesyncAccessibilityService : AccessibilityService() {
         val accepted = try {
             dispatchGesture(gesture, callback, handler)
         } catch (error: RuntimeException) {
+            Log.e(TAG, "DISPATCH_EXCEPTION marker=${tap.marker} point=(${tapX.toInt()},${tapY.toInt()})", error)
             gestureInFlight = false
             OverlayHudService.setGesturePassThrough(false)
             stopAutomation("AUTO-STOP: DISPATCH EXCEPTION • ${error.javaClass.simpleName}")
             return
         }
 
+        Log.i(TAG, "DISPATCH_RESULT marker=${tap.marker} accepted=$accepted point=(${tapX.toInt()},${tapY.toInt()})")
         recordGestureDispatch(accepted)
         if (!accepted) {
             gestureInFlight = false
@@ -624,14 +637,19 @@ class TimesyncAccessibilityService : AccessibilityService() {
         recordGestureDispatch(dispatchGesture(gesture, null, null))
     }
 
-    private fun isConfiguredTargetForeground(config: TimesyncConfig): Boolean =
-        rootInActiveWindow?.packageName?.toString() == config.targetApp.packageName
+    private fun isConfiguredTargetForeground(config: TimesyncConfig): Boolean {
+        val actual = rootInActiveWindow?.packageName?.toString()
+        val matches = actual == config.targetApp.packageName
+        Log.i(TAG, "TARGET_FOREGROUND expected=${config.targetApp.packageName} actual=$actual matches=$matches")
+        return matches
+    }
 
     private fun isTargetStillForeground(): Boolean {
         if (!isRunning) return false
         val expected = activeTargetPackage
         val actual = rootInActiveWindow?.packageName?.toString()
         if (expected == null || actual != expected) {
+            Log.w(TAG, "TARGET_FOREGROUND_LOST expected=$expected actual=$actual")
             stopAutomation("AUTO-STOP: APLIKASI TARGET BERUBAH")
             return false
         }
@@ -639,6 +657,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
     }
 
     fun stopAutomation(reason: String = "STOPPED") {
+        Log.i(TAG, "STOP operation=${activeOperation.name} reason=$reason")
         isRunning = false
         activeOperation = Operation.IDLE
         currentOperationLabel = "IDLE"
