@@ -5,6 +5,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import com.timesync.autoclicker.engine.PuzzleSolverEngine
 import com.timesync.autoclicker.model.TargetApp
 import com.timesync.autoclicker.model.TimesyncConfig
+import com.timesync.autoclicker.model.WarMode
 import com.timesync.autoclicker.service.TimesyncAccessibilityService
 import com.timesync.autoclicker.util.PrefsManager
 import com.timesync.autoclicker.util.ScreenCoordinateMapper
@@ -197,6 +198,43 @@ class TimesyncCoreTest {
         assertEquals(50L, com.timesync.autoclicker.service.WarTapPlan.normalizedRepeatInterval(20L))
         assertEquals(250L, com.timesync.autoclicker.service.WarTapPlan.normalizedRepeatInterval(250L))
         assertEquals(1_000L, com.timesync.autoclicker.service.WarTapPlan.normalizedRepeatInterval(5_000L))
+    }
+
+
+    @Test
+    fun `mode one repeats only T1 and has no initial one-shot phase`() {
+        assertTrue(WarMode.MODE_1.initialTargets.isEmpty())
+        assertEquals(listOf("T1"), WarMode.MODE_1.repeatingTargets)
+    }
+
+    @Test
+    fun `mode two sends T1 once then repeats only T2`() {
+        assertEquals(listOf("T1"), WarMode.MODE_2.initialTargets)
+        assertEquals(listOf("T2"), WarMode.MODE_2.repeatingTargets)
+    }
+
+    @Test
+    fun `mode three sends T1 once then alternates T2 and T3`() {
+        assertEquals(listOf("T1"), WarMode.MODE_3.initialTargets)
+        assertEquals(listOf("T2", "T3"), WarMode.MODE_3.repeatingTargets)
+    }
+
+    @Test
+    fun `mode and T3 coordinates round trip through preferences`() {
+        val context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("timesync_v3_prefs", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        val prefs = PrefsManager(context)
+        val expected = TimesyncConfig(
+            mode = WarMode.MODE_3,
+            t3X = 700,
+            t3Y = 1700
+        )
+        prefs.saveConfig(expected)
+        val actual = prefs.loadConfig()
+        assertEquals(WarMode.MODE_3, actual.mode)
+        assertEquals(expected.t3X, actual.t3X)
+        assertEquals(expected.t3Y, actual.t3Y)
     }
 
 }
