@@ -342,14 +342,14 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:hint="Interval WAR (ms)">
+                    android:hint="Interval pengulangan T2/T3 (ms)">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/etRepeatInterval"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:inputType="number"
-                        android:text="180" />
+                        android:text="100" />
                 </com.google.android.material.textfield.TextInputLayout>
 
                 <TextView
