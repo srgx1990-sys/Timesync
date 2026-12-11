@@ -65,6 +65,8 @@ class TouchReceiverActivity : Activity() {
         private var lastAction = "Belum ada sentuhan"
         private var lastRawX = 0f
         private var lastRawY = 0f
+        private var downCount = 0
+        private var upCount = 0
 
         init {
             contentDescription = "events=0;last=none"
@@ -119,12 +121,14 @@ class TouchReceiverActivity : Activity() {
                 else -> "ACTION_${event.actionMasked}"
             }
             lastAction = actionName
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) downCount++
+            if (event.actionMasked == MotionEvent.ACTION_UP) upCount++
             events.add(
                 "${dateFormat.format(Date())},elapsed=${SystemClock.elapsedRealtime() - startedAt}ms," +
                     "action=$actionName,rawX=${event.rawX},rawY=${event.rawY}," +
                     "localX=${event.x},localY=${event.y},pressure=${event.pressure}"
             )
-            contentDescription = "events=${events.size};last=$actionName;rawX=${event.rawX};rawY=${event.rawY}"
+            contentDescription = "events=${events.size};last=$actionName;down=$downCount;up=$upCount;rawX=${event.rawX};rawY=${event.rawY}"
             Log.i(
                 "TouchReceiver",
                 "event=$actionName raw=(${event.rawX},${event.rawY}) local=(${event.x},${event.y}) count=${events.size}"
