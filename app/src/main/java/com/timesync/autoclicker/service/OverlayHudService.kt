@@ -26,6 +26,7 @@ import android.text.InputType
 import android.app.AlertDialog
 import androidx.core.app.NotificationCompat
 import com.timesync.autoclicker.R
+import com.timesync.autoclicker.model.WarMode
 import com.timesync.autoclicker.util.PrefsManager
 import com.timesync.autoclicker.util.ScreenCoordinateMapper
 import com.timesync.autoclicker.util.TimeSyncManager
@@ -51,12 +52,14 @@ class OverlayHudService : Service() {
     private var hudView: View? = null
     private var markerT1View: View? = null
     private var markerT2View: View? = null
+    private var markerT3View: View? = null
     private var miniButtonView: Button? = null
     private lateinit var miniButtonParams: WindowManager.LayoutParams
 
     private lateinit var hudParams: WindowManager.LayoutParams
     private lateinit var t1Params: WindowManager.LayoutParams
     private lateinit var t2Params: WindowManager.LayoutParams
+    private lateinit var t3Params: WindowManager.LayoutParams
     private var hudMinimized = false
     private var lastObservedRunning = false
 
@@ -251,7 +254,7 @@ class OverlayHudService : Service() {
         // 2. Marker T1 (disembunyikan selama sesi WAR aktif)
         markerT1View = LayoutInflater.from(this).inflate(R.layout.overlay_marker, null).apply {
             findViewById<TextView>(R.id.tvMarkerLabel).text =
-                if (config.targetApp.singleTargetDefault) "T1*" else "T1"
+                "T1"
         }
         t1Params = WindowManager.LayoutParams(
             dpToPx(46),
@@ -276,7 +279,7 @@ class OverlayHudService : Service() {
         markerT1View?.post { restoreStoredMarkerCoordinates() }
 
         // 3. Marker T2 (disembunyikan selama sesi WAR aktif)
-        if (!config.targetApp.singleTargetDefault) {
+        if (config.mode != WarMode.MODE_1) {
             markerT2View = LayoutInflater.from(this).inflate(R.layout.overlay_marker, null).apply {
                 setBackgroundResource(R.drawable.bg_marker_t2)
                 findViewById<TextView>(R.id.tvMarkerLabel).text = "T2"
@@ -298,6 +301,26 @@ class OverlayHudService : Service() {
             }
             windowManager.addView(markerT2View, t2Params)
             markerT2View?.post { restoreStoredMarkerCoordinates() }
+        }
+
+        // 4. Marker T3 is available only in Mode 3.
+        if (config.mode == WarMode.MODE_3) {
+            markerT3View = LayoutInflater.from(this).inflate(R.layout.overlay_marker, null).apply {
+                setBackgroundResource(R.drawable.bg_marker_t2)
+                findViewById<TextView>(R.id.tvMarkerLabel).text = "T3"
+            }
+            t3Params = WindowManager.LayoutParams(
+                dpToPx(46), dpToPx(46), overlayType,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                val screen = ScreenCoordinateMapper.realDisplaySize(this@OverlayHudService)
+                x = ScreenCoordinateMapper.overlayTopLeft(config.t3X, width, screen.width)
+                y = ScreenCoordinateMapper.overlayTopLeft(config.t3Y, height, screen.height)
+            }
+            attachDragListener(markerT3View!!, markerT3View!!, t3Params) { saveCurrentMarkerCoordinates() }
+            windowManager.addView(markerT3View, t3Params)
+            markerT3View?.post { restoreStoredMarkerCoordinates() }
         }
         syncWarUiState()
     }
@@ -324,11 +347,13 @@ class OverlayHudService : Service() {
         if (running) {
             markerT1View?.visibility = View.GONE
             markerT2View?.visibility = View.GONE
+            markerT3View?.visibility = View.GONE
         } else {
             if (lastObservedRunning) restoreStoredMarkerCoordinates()
             val visibility = if (hudMinimized) View.GONE else View.VISIBLE
             markerT1View?.visibility = visibility
             markerT2View?.visibility = visibility
+            markerT3View?.visibility = visibility
         }
         lastObservedRunning = running
     }
@@ -361,6 +386,19 @@ class OverlayHudService : Service() {
                 t2Params.x = config.t2X - markerSize / 2 - windowOffsetX
                 t2Params.y = config.t2Y - markerSize / 2 - windowOffsetY
                 runCatching { windowManager.updateViewLayout(view, t2Params) }
+            }
+        }
+        if (::t3Params.isInitialized) {
+            t3Params.width = markerSize
+            t3Params.height = markerSize
+            markerT3View?.let { view ->
+                val location = IntArray(2)
+                view.getLocationOnScreen(location)
+                val windowOffsetX = location[0] - t3Params.x
+                val windowOffsetY = location[1] - t3Params.y
+                t3Params.x = config.t3X - markerSize / 2 - windowOffsetX
+                t3Params.y = config.t3Y - markerSize / 2 - windowOffsetY
+                runCatching { windowManager.updateViewLayout(view, t3Params) }
             }
         }
     }
@@ -429,6 +467,7 @@ class OverlayHudService : Service() {
         hudView?.visibility = View.GONE
         markerT1View?.visibility = View.GONE
         markerT2View?.visibility = View.GONE
+        markerT3View?.visibility = View.GONE
         miniButtonView?.visibility = View.VISIBLE
         currentStatusForNotification("HUD DISEMBUNYIKAN • OTOMATISASI TETAP BERJALAN")
     }
@@ -446,7 +485,7 @@ class OverlayHudService : Service() {
      * underlying foreground app receives it.
      */
     private fun resolveMarkerCenter(marker: String, fallbackX: Float, fallbackY: Float): Pair<Float, Float> {
-        val view = if (marker == "T1") markerT1View else markerT2View
+        val view = when (marker) { "T1" -> markerT1View; "T2" -> markerT2View; else -> markerT3View }
 
         // syncWarUiState() deliberately hides target markers as soon as any
         // automation starts, including TEST. A GONE view is not a reliable
@@ -506,6 +545,7 @@ class OverlayHudService : Service() {
             if (::miniButtonParams.isInitialized) update(miniButtonView, miniButtonParams)
             if (::t1Params.isInitialized) update(markerT1View, t1Params)
             if (::t2Params.isInitialized) update(markerT2View, t2Params)
+            if (::t3Params.isInitialized) update(markerT3View, t3Params)
             gesturePassThroughEnabled = enabled
             true
         } catch (error: Exception) {
@@ -547,7 +587,11 @@ class OverlayHudService : Service() {
         val t2 = if (::t2Params.isInitialized) {
             screenCenter(markerT2View, current.t2X, current.t2Y, t2Params.width, t2Params.height)
         } else current.t2X to current.t2Y
+        val t3 = if (::t3Params.isInitialized) {
+            screenCenter(markerT3View, current.t3X, current.t3Y, t3Params.width, t3Params.height)
+        } else current.t3X to current.t3Y
         prefsManager.updateCoordinates(t1.first, t1.second, t2.first, t2.second)
+        prefsManager.updateT3Coordinates(t3.first, t3.second)
     }
 
     private fun attachDragListener(
@@ -608,10 +652,12 @@ class OverlayHudService : Service() {
         hudView?.let { runCatching { windowManager.removeView(it) } }
         markerT1View?.let { runCatching { windowManager.removeView(it) } }
         markerT2View?.let { runCatching { windowManager.removeView(it) } }
+        markerT3View?.let { runCatching { windowManager.removeView(it) } }
         miniButtonView?.let { runCatching { windowManager.removeView(it) } }
         hudView = null
         markerT1View = null
         markerT2View = null
+        markerT3View = null
         miniButtonView = null
     }
 
