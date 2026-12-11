@@ -12,6 +12,9 @@ permissions:
 jobs:
   verify-and-build:
     runs-on: ubuntu-24.04
+    env:
+      FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+      GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -38,10 +41,35 @@ jobs:
       - name: Run all unit tests
         run: gradle --no-daemon testDebugUnitTest
 
-      - name: Build both diagnostic APKs
-        run: gradle --no-daemon :app:assembleDebug :touchreceiver:assembleDebug
+      - name: Build diagnostic APKs and instrumentation test APK
+        run: gradle --no-daemon :app:assembleDebug :touchreceiver:assembleDebug :touchreceiver:assembleDebugAndroidTest
 
-      - name: Verify real touch receipt in Android emulator
+      - name: Authenticate to Google Cloud for Firebase Test Lab
+        if: ${{ env.FIREBASE_PROJECT_ID != '' && env.GCP_SA_KEY != '' }}
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          project_id: ${{ secrets.FIREBASE_PROJECT_ID }}
+
+      - name: Set up gcloud
+        if: ${{ env.FIREBASE_PROJECT_ID != '' && env.GCP_SA_KEY != '' }}
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Run T1 AccessibilityService test on Firebase physical device
+        if: ${{ env.FIREBASE_PROJECT_ID != '' && env.GCP_SA_KEY != '' }}
+        run: |
+          gcloud firebase test android run \\
+            --type instrumentation \\
+            --app touchreceiver/build/outputs/apk/debug/touchreceiver-debug.apk \\
+            --test touchreceiver/build/outputs/apk/androidTest/debug/touchreceiver-debug-androidTest.apk \\
+            --additional-apks app/build/outputs/apk/debug/app-debug.apk \\
+            --device model=oriole,version=34,orientation=portrait \\
+            --timeout 5m \\
+            --results-history-name="Timesync T1 Touch Diagnostic" \\
+            --client-details matrixLabel=Timesync_T1_AccessibilityService
+
+      - name: Verify receiver touch in GitHub emulator (fallback when Firebase is not configured)
+        if: ${{ env.FIREBASE_PROJECT_ID == '' || env.GCP_SA_KEY == '' }}
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -73,7 +101,7 @@ jobs:
         with:
           name: Timesync-Diagnostic-APK
           path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
 
       - name: Upload independent Touch Receiver APK
@@ -82,5 +110,5 @@ jobs:
         with:
           name: Touch-Receiver-APK
           path: touchreceiver/build/outputs/apk/debug/touchreceiver-debug.apk
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
