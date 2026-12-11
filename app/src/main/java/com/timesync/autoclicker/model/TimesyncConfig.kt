@@ -6,10 +6,14 @@ enum class TargetApp(val displayName: String, val packageName: String, val singl
     TOKOPEDIA("Tokopedia", "com.tokopedia.tkpd", false)
 }
 
-enum class WarMode(val displayName: String) {
-    MODE_1("Mode 1 • T1 berulang"),
-    MODE_2("Mode 2 • T1 sekali → T2 berulang"),
-    MODE_3("Mode 3 • T1 sekali → T2/T3 bergantian")
+enum class WarMode(
+    val displayName: String,
+    val initialTargets: List<String>,
+    val repeatingTargets: List<String>
+) {
+    MODE_1("Mode 1 • T1 berulang", emptyList(), listOf("T1")),
+    MODE_2("Mode 2 • T1 sekali → T2 berulang", listOf("T1"), listOf("T2")),
+    MODE_3("Mode 3 • T1 sekali → T2/T3 bergantian", listOf("T1"), listOf("T2", "T3"));
 }
 
 data class TimesyncConfig(
