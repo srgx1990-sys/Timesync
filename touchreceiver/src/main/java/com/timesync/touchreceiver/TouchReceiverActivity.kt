@@ -10,6 +10,7 @@ import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -123,7 +124,11 @@ class TouchReceiverActivity : Activity() {
                     "action=$actionName,rawX=${event.rawX},rawY=${event.rawY}," +
                     "localX=${event.x},localY=${event.y},pressure=${event.pressure}"
             )
-            contentDescription = "events=${events.size};last=$actionName"
+            contentDescription = "events=${events.size};last=$actionName;rawX=${event.rawX};rawY=${event.rawY}"
+            Log.i(
+                "TouchReceiver",
+                "event=$actionName raw=(${event.rawX},${event.rawY}) local=(${event.x},${event.y}) count=${events.size}"
+            )
             if (event.actionMasked == MotionEvent.ACTION_UP &&
                 event.x < width * 0.72f && event.y > height - 90f
             ) {
