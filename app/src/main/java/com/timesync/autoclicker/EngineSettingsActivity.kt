@@ -12,6 +12,7 @@ import androidx.lifecycle.lifecycleScope
 import com.timesync.autoclicker.databinding.ActivityMainBinding
 import com.timesync.autoclicker.model.TargetApp
 import com.timesync.autoclicker.model.TimesyncConfig
+import com.timesync.autoclicker.model.WarMode
 import com.timesync.autoclicker.service.OverlayHudService
 import com.timesync.autoclicker.service.TimesyncAccessibilityService
 import com.timesync.autoclicker.util.PrefsManager
@@ -57,9 +58,9 @@ class EngineSettingsActivity : AppCompatActivity() {
 
     private fun populateUiFromConfig(config: TimesyncConfig) {
         when (config.targetApp) {
-            TargetApp.SHOPEE_LITE -> binding.chipShopeeLite.isChecked = true
-            TargetApp.SHOPEE -> binding.chipShopee.isChecked = true
-            TargetApp.TOKOPEDIA -> binding.chipTokopedia.isChecked = true
+            WarMode.MODE_1 -> binding.chipMode1.isChecked = true
+            WarMode.MODE_2 -> binding.chipMode2.isChecked = true
+            WarMode.MODE_3 -> binding.chipMode3.isChecked = true
         }
 
         binding.cbShopeePuzzle.isChecked = config.puzzleEnabled
@@ -96,7 +97,7 @@ class EngineSettingsActivity : AppCompatActivity() {
         }
 
         binding.chipGroupApp.setOnCheckedStateChangeListener { _, _ ->
-            if (binding.chipShopeeLite.isChecked) {
+            if (binding.chipMode1.isChecked) {
                 binding.etRepeatInterval.setText("100")
             }
             updateModeHints()
@@ -142,7 +143,7 @@ class EngineSettingsActivity : AppCompatActivity() {
 
             val serviceIntent = Intent(this, OverlayHudService::class.java)
             startForegroundService(serviceIntent)
-            Toast.makeText(this, "Floating HUD & Marker T1/T2 aktif", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Floating HUD & Marker T1/T2/T3 aktif", Toast.LENGTH_SHORT).show()
         }
 
         binding.btnEmergencyStopMain.setOnClickListener {
@@ -161,7 +162,7 @@ class EngineSettingsActivity : AppCompatActivity() {
         }
 
         return current.copy(
-            targetApp = app,
+            mode = mode,
             targetTimeText = binding.etTargetTime.text?.toString()?.trim().orEmpty().ifEmpty { "12:00:00:000" },
             clockOffsetMs = TimeSyncManager.lockedOffsetMs,
             t1CorrectionMs = binding.etT1Correction.text?.toString()?.toLongOrNull() ?: -35L,
@@ -174,12 +175,12 @@ class EngineSettingsActivity : AppCompatActivity() {
 
     private fun updateModeHints() {
         binding.tvAppModeHint.text = when {
-            binding.chipShopeeLite.isChecked ->
-                "Shopee Lite aktif: mode 1 target: T1 diklik satu kali pada waktu jadwal."
-            binding.chipShopee.isChecked ->
-                "Shopee aktif: mode multi-target: T1 satu kali, lalu T2 berulang setelah jeda yang diatur."
+            binding.chipMode1.isChecked ->
+                "Mode 1: T1 berulang sesuai interval WAR."
+            binding.chipMode2.isChecked ->
+                "Mode 2: T1 satu kali, lalu T2 berulang setelah jeda."
             else ->
-                "Tokopedia aktif: mode multi-target (T1 → T2) dengan jeda terkalibrasi."
+                "Mode 3: T1 satu kali, lalu T2 dan T3 bergantian."
         }
 
 
@@ -203,6 +204,6 @@ class EngineSettingsActivity : AppCompatActivity() {
     private fun refreshCoordinateLabel() {
         val cfg = prefsManager.loadConfig()
         binding.tvCoordinatesStatus.text =
-            "Koordinat T1: (${cfg.t1X}, ${cfg.t1Y}) • T2: (${cfg.t2X}, ${cfg.t2Y})"
+            "Koordinat T1: (${cfg.t1X}, ${cfg.t1Y}) • T2: (${cfg.t2X}, ${cfg.t2Y}) • T3: (${cfg.t3X}, ${cfg.t3Y})"
     }
 }
