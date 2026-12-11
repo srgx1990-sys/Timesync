@@ -1,6 +1,5 @@
 package com.timesync.touchreceiver
 
-import android.content.Intent
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
@@ -8,65 +7,84 @@ import androidx.test.uiautomator.Until
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/**
+ * Three isolated checks:
+ * 1) Accessibility service is enabled and actually connects.
+ * 2) The diagnostic raw-center gesture reaches the independent receiver.
+ * 3) The saved-T1 path (PrefsManager -> marker resolver -> dispatchGesture)
+ *    reaches the independent receiver.
+ *
+ * Firebase uses a clean device, so stage 3 validates the stored/default T1
+ * coordinate path, not the user's separately saved Xiaomi-device coordinate.
+ */
 class TouchReceiverInstrumentationTest {
-    private fun launchReceiver(device: UiDevice): android.content.Context {
+    private val serviceComponent =
+        "com.timesync.autoclicker/com.timesync.autoclicker.service.TimesyncAccessibilityService"
+
+    private fun prepareDiagnosticActivity(device: UiDevice) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
-            ?: error("Touch Receiver launcher activity not found")
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        context.startActivity(intent)
-        assertTrue(
-            "Receiver did not become ready",
-            device.wait(Until.hasObject(By.desc("events=0;last=none")), 5_000)
-        )
-        return context
-    }
 
-    @Test
-    fun physicalUiTapProducesDownAndUpEvents() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val device = UiDevice.getInstance(instrumentation)
-        launchReceiver(device)
-
-        device.click(device.displayWidth / 2, device.displayHeight / 2)
-        val hasUpEvent = device.wait(Until.hasObject(By.descContains("last=ACTION_UP")), 3_000)
-        assertTrue("Receiver did not record ACTION_UP", hasUpEvent)
-        val description = device.findObject(By.descContains("last=ACTION_UP")).contentDescription
-        val eventCount = Regex("events=(\\d+)").find(description)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        assertTrue("Receiver should record at least ACTION_DOWN and ACTION_UP", eventCount >= 2)
-    }
-
-    @Test
-    fun timesyncAccessibilityServiceT1ReachesIndependentReceiver() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val device = UiDevice.getInstance(instrumentation)
-        val context = launchReceiver(device)
-
-        // Test Lab starts from a clean device. Enable only the diagnostic service
-        // through the shell identity exposed by UiAutomation.
+        // Test Lab starts clean. Enable the service using shell identity, then
+        // verify the setting before waiting for the framework connection.
         device.executeShellCommand(
-            "settings put secure enabled_accessibility_services " +
-                "com.timesync.autoclicker/com.timesync.autoclicker.service.TimesyncAccessibilityService"
+            "settings put secure enabled_accessibility_services $serviceComponent"
         )
         device.executeShellCommand("settings put secure accessibility_enabled 1")
-        device.waitForIdle()
-
-        val diagnosticIntent = Intent().setClassName(
-            "com.timesync.autoclicker",
-            "com.timesync.autoclicker.TouchDiagnosticActivity"
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        context.startActivity(diagnosticIntent)
-
-        // Diagnostic Activity opens this receiver, waits 1.5 seconds, then sends
-        // exactly one T1 gesture through AccessibilityService using saved defaults.
-        val received = device.wait(Until.hasObject(By.descContains("last=ACTION_UP")), 8_000)
-        assertTrue(
-            "T1 was not received by Touch Receiver. AccessibilityService may not have connected or dispatchGesture was rejected.",
-            received
+        val enabled = device.executeShellCommand(
+            "settings get secure enabled_accessibility_services"
         )
+        assertTrue(
+            "AccessibilityService is not present in enabled_accessibility_services: $enabled",
+            enabled.contains(serviceComponent)
+        )
+
+        device.executeShellCommand("am force-stop com.timesync.autoclicker")
+        device.executeShellCommand(
+            "am start -W -n com.timesync.autoclicker/.TouchDiagnosticActivity"
+        )
+
+        // This status is published only from onServiceConnected(), not merely
+        // because the secure setting contains the component name.
+        assertTrue(
+            "AccessibilityService was enabled in settings but did not connect",
+            device.wait(Until.hasObject(By.textContains("ENGINE: ENGINE SIAP")), 12_000)
+        )
+    }
+
+    private fun tapDiagnosticButton(device: UiDevice, buttonText: String, stage: String) {
+        val button = device.wait(Until.findObject(By.text(buttonText)), 5_000)
+        assertTrue("$stage: diagnostic button not found: $buttonText", button != null)
+        button!!.click()
+
+        val received = device.wait(
+            Until.hasObject(By.descContains("last=ACTION_UP")),
+            8_000
+        )
+        assertTrue("$stage: Touch Receiver did not record ACTION_UP", received)
         val description = device.findObject(By.descContains("last=ACTION_UP")).contentDescription
-        val eventCount = Regex("events=(\\d+)").find(description)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        assertTrue("T1 should deliver ACTION_DOWN and ACTION_UP; receiver report: $description", eventCount >= 2)
+        val eventCount = Regex("events=(\\d+)")
+            .find(description)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        assertTrue("$stage: expected ACTION_DOWN and ACTION_UP; report=$description", eventCount >= 2)
+    }
+
+    @Test
+    fun stage1_accessibilityServiceIsEnabledAndConnected() {
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        prepareDiagnosticActivity(device)
+    }
+
+    @Test
+    fun stage2_rawCenterDispatchGestureReachesReceiver() {
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        prepareDiagnosticActivity(device)
+        tapDiagnosticButton(device, "UJI RAW • TENGAH LAYAR", "STAGE 2 RAW CENTER")
+    }
+
+    @Test
+    fun stage3_savedT1CoordinateDispatchGestureReachesReceiver() {
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        prepareDiagnosticActivity(device)
+        tapDiagnosticButton(device, "UJI T1 • KOORDINAT TERSIMPAN", "STAGE 3 SAVED T1")
     }
 }
