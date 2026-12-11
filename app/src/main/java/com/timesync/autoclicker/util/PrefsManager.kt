@@ -146,9 +146,9 @@ class PrefsManager(context: Context) {
                 .apply()
         }
 
-        val mode1Interval = prefs.getLong("mode1RepeatIntervalMs", 100L).coerceIn(50L, 1_000L)
-        val mode2Interval = prefs.getLong("mode2RepeatIntervalMs", 100L).coerceIn(50L, 1_000L)
-        val mode3Interval = prefs.getLong("mode3RepeatIntervalMs", 100L).coerceIn(50L, 1_000L)
+        val mode1Interval = prefs.getLong("mode1RepeatIntervalMs", prefs.getLong("repeatIntervalMs", 100L)).coerceIn(50L, 1_000L)
+        val mode2Interval = prefs.getLong("mode2RepeatIntervalMs", prefs.getLong("repeatIntervalMs", 100L)).coerceIn(50L, 1_000L)
+        val mode3Interval = prefs.getLong("mode3RepeatIntervalMs", prefs.getLong("repeatIntervalMs", 100L)).coerceIn(50L, 1_000L)
         val activeInterval = when (mode) {
             WarMode.MODE_1 -> mode1Interval
             WarMode.MODE_2 -> mode2Interval
