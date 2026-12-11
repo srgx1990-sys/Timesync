@@ -22,6 +22,8 @@ class EngineSettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var prefsManager: PrefsManager
+    private val repeatIntervals = mutableMapOf<WarMode, Long>()
+    private var lastSelectedMode: WarMode = WarMode.MODE_1
     private val uiHandler = Handler(Looper.getMainLooper())
 
     private val clockUpdater = object : Runnable {
@@ -68,6 +70,10 @@ class EngineSettingsActivity : AppCompatActivity() {
         binding.etTargetTime.setText(config.targetTimeText)
         binding.etT1Correction.setText(config.t1CorrectionMs.toString())
         binding.etT1ToT2Delay.setText(config.t1ToT2DelayMs.toString())
+        repeatIntervals[WarMode.MODE_1] = config.mode1RepeatIntervalMs
+        repeatIntervals[WarMode.MODE_2] = config.mode2RepeatIntervalMs
+        repeatIntervals[WarMode.MODE_3] = config.mode3RepeatIntervalMs
+        lastSelectedMode = config.mode
         binding.etRepeatInterval.setText(config.repeatIntervalMs.toString())
 
         updateOffsetBadges(config.clockOffsetMs)
@@ -96,9 +102,12 @@ class EngineSettingsActivity : AppCompatActivity() {
         }
 
         binding.chipGroupMode.setOnCheckedStateChangeListener { _, _ ->
-            if (binding.chipMode1.isChecked) {
-                binding.etRepeatInterval.setText("100")
-            }
+            val enteredInterval = binding.etRepeatInterval.text?.toString()?.toLongOrNull()
+                ?.coerceIn(50L, 1_000L) ?: 100L
+            repeatIntervals[lastSelectedMode] = enteredInterval
+            val selectedMode = selectedModeFromUi()
+            binding.etRepeatInterval.setText((repeatIntervals[selectedMode] ?: 100L).toString())
+            lastSelectedMode = selectedMode
             updateModeHints()
         }
 
@@ -154,14 +163,17 @@ class EngineSettingsActivity : AppCompatActivity() {
 
     private fun collectConfigFromUi(): TimesyncConfig {
         val current = prefsManager.loadConfig()
-        val mode = when {
-            binding.chipMode2.isChecked -> WarMode.MODE_2
-            binding.chipMode3.isChecked -> WarMode.MODE_3
-            else -> WarMode.MODE_1
-        }
+        val mode = selectedModeFromUi()
+        val interval = (binding.etRepeatInterval.text?.toString()?.toLongOrNull() ?: 100L)
+            .coerceIn(50L, 1_000L)
+        repeatIntervals[mode] = interval
 
         return current.copy(
             mode = mode,
+            repeatIntervalMs = interval,
+            mode1RepeatIntervalMs = repeatIntervals[WarMode.MODE_1] ?: current.mode1RepeatIntervalMs,
+            mode2RepeatIntervalMs = repeatIntervals[WarMode.MODE_2] ?: current.mode2RepeatIntervalMs,
+            mode3RepeatIntervalMs = repeatIntervals[WarMode.MODE_3] ?: current.mode3RepeatIntervalMs,
             targetTimeText = binding.etTargetTime.text?.toString()?.trim().orEmpty().ifEmpty { "12:00:00:000" },
             clockOffsetMs = TimeSyncManager.lockedOffsetMs,
             t1CorrectionMs = binding.etT1Correction.text?.toString()?.toLongOrNull() ?: -35L,
@@ -170,6 +182,12 @@ class EngineSettingsActivity : AppCompatActivity() {
             puzzleEnabled = binding.cbShopeePuzzle.isChecked,
             autoStopOnPayment = true
         )
+    }
+
+    private fun selectedModeFromUi(): WarMode = when {
+        binding.chipMode2.isChecked -> WarMode.MODE_2
+        binding.chipMode3.isChecked -> WarMode.MODE_3
+        else -> WarMode.MODE_1
     }
 
     private fun updateModeHints() {
