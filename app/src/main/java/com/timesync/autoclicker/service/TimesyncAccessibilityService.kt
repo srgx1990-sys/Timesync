@@ -605,6 +605,7 @@ class TimesyncAccessibilityService : AccessibilityService() {
     }
 
     fun stopAutomation(reason: String = "STOPPED") {
+        Log.i(TAG, "SESSION_STOP reason=$reason operation=${activeOperation.name} session=$activeSessionToken completedTaps=$completedTapCount gestureInFlight=$gestureInFlight")
         isRunning = false
         activeOperation = Operation.IDLE
         currentOperationLabel = "IDLE"
