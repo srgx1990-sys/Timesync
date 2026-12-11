@@ -38,6 +38,16 @@ jobs:
       - name: Run all unit tests
         run: gradle --no-daemon testDebugUnitTest
 
+      - name: Verify real touch receipt in Android emulator
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: gradle --no-daemon :touchreceiver:connectedDebugAndroidTest
+
       - name: Upload unit test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -48,6 +58,8 @@ jobs:
             app/build/test-results/testDebugUnitTest/
             touchreceiver/build/reports/tests/testDebugUnitTest/
             touchreceiver/build/test-results/testDebugUnitTest/
+            touchreceiver/build/reports/androidTests/connected/
+            touchreceiver/build/outputs/androidTest-results/connected/
           if-no-files-found: warn
           retention-days: 14
 
