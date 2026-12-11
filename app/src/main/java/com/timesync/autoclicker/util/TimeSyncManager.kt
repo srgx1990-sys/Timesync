@@ -43,6 +43,27 @@ object TimeSyncManager {
         private set
     @Volatile private var syncReadyFlag: Boolean = false
     @Volatile private var lastSuccessfulSyncElapsedMs: Long = 0L
+    @Volatile private var warTimeLocked: Boolean = false
+
+    /** True while a WAR session owns an immutable NTP offset/time anchor. */
+    val isWarTimeLocked: Boolean
+        get() = warTimeLocked
+
+    /**
+     * Freeze the current NTP-derived clock before calculating the WAR deadline.
+     * A new sync is rejected until the session ends.
+     */
+    @Synchronized
+    fun beginWarTimeLock(): Boolean {
+        if (!isSyncReady || warTimeLocked) return false
+        warTimeLocked = true
+        return true
+    }
+
+    @Synchronized
+    fun endWarTimeLock() {
+        warTimeLocked = false
+    }
 
     /** A successful sync expires after 15 minutes; stale offsets cannot arm WAR. */
     val isSyncReady: Boolean
@@ -59,6 +80,7 @@ object TimeSyncManager {
         // Never trust a persisted offset after process/device restart.
         syncReadyFlag = false
         lastSuccessfulSyncElapsedMs = 0L
+        warTimeLocked = false
         lockedOffsetMs = 0L
         lastRoundTripMs = -1L
         baseElapsedRealtimeMs = SystemClock.elapsedRealtime()
@@ -97,9 +119,12 @@ object TimeSyncManager {
         return targetEpochMs
     }
 
-    suspend fun syncWithNtpQuorum(context: Context? = null): Result<Long> = withContext(Dispatchers.IO) {
+     suspend fun syncWithNtpQuorum(context: Context? = null): Result<Long> = withContext(Dispatchers.IO) {
         runCatching {
-            // Query three independent providers. Retries improve resilience but do not
+            check(!isWarTimeLocked) {
+                "SYNC DITOLAK • WAKTU SEDANG DIKUNCI SELAMA WAR"
+            }
+            // Query independent providers. Retries improve resilience but do not
             // count as independent votes: quorum is based on distinct provider hosts.
             val probes = ntpHosts.map { queryNtp(it) }.toMutableList()
             val respondingHosts = probes.filter { it.sample != null }.map { it.host }.distinct()
@@ -148,12 +173,19 @@ object TimeSyncManager {
                 )
             }
 
-            lockedOffsetMs = median
-            lastRoundTripMs = validProbes.mapNotNull { it.sample?.roundTripMs }.minOrNull() ?: -1L
-            baseElapsedRealtimeMs = SystemClock.elapsedRealtime()
-            baseServerEpochMs = System.currentTimeMillis() + median
-            lastSuccessfulSyncElapsedMs = SystemClock.elapsedRealtime()
-            syncReadyFlag = true
+            // Commit atomically with beginWarTimeLock(): a sync that started
+            // before WAR must never overwrite the frozen session clock afterward.
+            synchronized(this@TimeSyncManager) {
+                check(!warTimeLocked) {
+                    "HASIL SYNC DIABAIKAN • WAR SUDAH MENGUNCI WAKTU"
+                }
+                lockedOffsetMs = median
+                lastRoundTripMs = validProbes.mapNotNull { it.sample?.roundTripMs }.minOrNull() ?: -1L
+                baseElapsedRealtimeMs = SystemClock.elapsedRealtime()
+                baseServerEpochMs = System.currentTimeMillis() + median
+                lastSuccessfulSyncElapsedMs = SystemClock.elapsedRealtime()
+                syncReadyFlag = true
+            }
             median
         }
     }
