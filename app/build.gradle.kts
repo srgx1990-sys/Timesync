@@ -11,8 +11,8 @@ android {
         applicationId = "com.timesync.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2-astronaut-engine"
+        versionCode = 4
+        versionName = "1.3-mode-1-3-test"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
