@@ -164,7 +164,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="Mode 1: T1 berulang sesuai interval WAR."
+                    android:text="Mode 1: T1 satu kali pada waktu target."
                     android:textColor="@color/accent_cyan"
                     android:textSize="12sp" />
 
