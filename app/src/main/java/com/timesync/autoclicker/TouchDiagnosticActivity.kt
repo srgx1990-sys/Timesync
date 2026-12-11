@@ -1,9 +1,9 @@
 package com.timesync.autoclicker
 
-import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.DisplayMetrics
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
@@ -13,101 +13,105 @@ import androidx.appcompat.app.AppCompatActivity
 import com.timesync.autoclicker.service.TimesyncAccessibilityService
 
 /**
- * A separate screen for proving whether an AccessibilityService gesture reaches
- * a real clickable Android view. It deliberately does not start WAR or SPAM.
+ * Diagnostic-only launcher. It launches the independent receiver first, then
+ * dispatches exactly one gesture at the physical display center.
+ * It never starts WAR, SPAM, schedules, or target sequences.
  */
 class TouchDiagnosticActivity : AppCompatActivity() {
     private lateinit var status: TextView
-    private lateinit var target: TextView
     private lateinit var sendButton: Button
-    private var receivedCount = 0
     private val handler = Handler(Looper.getMainLooper())
+
     private val statusTicker = object : Runnable {
         override fun run() {
-            val engineStatus = TimesyncAccessibilityService.currentStatusText
-            status.text = "ENGINE: $engineStatus\nSENTUHAN DITERIMA TARGET: $receivedCount"
+            status.text = "ENGINE: ${TimesyncAccessibilityService.currentStatusText}"
             sendButton.isEnabled = !TimesyncAccessibilityService.isRunning
-            handler.postDelayed(this, 200L)
+            handler.postDelayed(this, 250L)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         title = "Timesync Touch Diagnostic"
-        window.statusBarColor = Color.rgb(16, 22, 32)
-        window.navigationBarColor = Color.rgb(16, 22, 32)
-
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(24, 28, 24, 24)
-            setBackgroundColor(Color.rgb(16, 22, 32))
+            gravity = Gravity.CENTER
+            setPadding(24, 32, 24, 32)
+            setBackgroundColor(0xFF101620.toInt())
         }
         val heading = TextView(this).apply {
             text = "UJI SENTUH TERISOLASI"
             textSize = 22f
-            setTextColor(Color.WHITE)
+            setTextColor(-1)
             gravity = Gravity.CENTER
         }
         val explanation = TextView(this).apply {
-            text = "Tekan tombol di bawah. Timesync akan mengirim SATU gesture ke area target. Tidak menjalankan jadwal, WAR, T1/T2, atau SPAM."
+            text = "Pastikan Touch Receiver sudah terpasang dan Accessibility Timesync aktif. Tombol ini membuka aplikasi penerima, lalu mengirim tepat SATU gesture ke tengah layar. Tidak menjalankan WAR, SPAM, jadwal, atau loop."
             textSize = 14f
-            setTextColor(Color.LTGRAY)
+            setTextColor(0xFFD0D7E2.toInt())
             gravity = Gravity.CENTER
-            setPadding(0, 16, 0, 24)
+            setPadding(0, 18, 0, 24)
         }
         status = TextView(this).apply {
             textSize = 13f
-            setTextColor(Color.rgb(100, 220, 220))
+            setTextColor(0xFF64DCDC.toInt())
             gravity = Gravity.CENTER
             setPadding(0, 12, 0, 20)
         }
-        target = TextView(this).apply {
-            text = "AREA TARGET\nBELUM MENERIMA SENTUHAN"
-            textSize = 20f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.rgb(65, 78, 95))
-            isClickable = true
-            isFocusable = true
-            setPadding(12, 36, 12, 36)
-            setOnClickListener {
-                receivedCount++
-                text = "SENTUHAN DITERIMA\n#$receivedCount"
-                setBackgroundColor(Color.rgb(24, 130, 78))
-            }
-        }
         sendButton = Button(this).apply {
-            text = "KIRIM 1 SENTUHAN"
-            setOnClickListener {
-                val engine = TimesyncAccessibilityService.instance
-                if (engine == null) {
-                    Toast.makeText(this@TouchDiagnosticActivity, "Accessibility Service Timesync belum aktif.", Toast.LENGTH_LONG).show()
-                    return@setOnClickListener
-                }
-                val location = IntArray(2)
-                target.getLocationOnScreen(location)
-                val x = location[0] + target.width / 2f
-                val y = location[1] + target.height / 2f
-                text = "MENGIRIM..."
-                engine.startDiagnosticTap(x, y)
-            }
-        }
-        val resetButton = Button(this).apply {
-            text = "RESET HASIL"
-            setOnClickListener {
-                receivedCount = 0
-                target.text = "AREA TARGET\nBELUM MENERIMA SENTUHAN"
-                target.setBackgroundColor(Color.rgb(65, 78, 95))
-            }
+            text = "BUKA RECEIVER + KIRIM 1 SENTUHAN"
+            setOnClickListener { launchReceiverAndSendOneTap() }
         }
         root.addView(heading, LinearLayout.LayoutParams(-1, -2))
         root.addView(explanation, LinearLayout.LayoutParams(-1, -2))
         root.addView(status, LinearLayout.LayoutParams(-1, -2))
-        root.addView(target, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(sendButton, LinearLayout.LayoutParams(-1, -2))
-        root.addView(resetButton, LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
+    }
+
+    private fun launchReceiverAndSendOneTap() {
+        val engine = TimesyncAccessibilityService.instance
+        if (engine == null) {
+            Toast.makeText(this, "Aktifkan Accessibility Service Timesync terlebih dahulu.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val receiverIntent = packageManager.getLaunchIntentForPackage("com.timesync.touchreceiver")
+        if (receiverIntent == null) {
+            Toast.makeText(this, "Touch Receiver belum terpasang.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.getRealMetrics(metrics)
+        val x = metrics.widthPixels / 2f
+        val y = metrics.heightPixels / 2f
+
+        sendButton.isEnabled = false
+        status.text = "MEMBUKA RECEIVER • MENUNGGU 1,5 DETIK..."
+        try {
+            startActivity(receiverIntent)
+        } catch (error: Exception) {
+            sendButton.isEnabled = true
+            status.text = "GAGAL MEMBUKA RECEIVER: ${error.javaClass.simpleName}"
+            return
+        }
+
+        // Receiver must become the foreground window before Accessibility injects.
+        handler.postDelayed({
+            val activeEngine = TimesyncAccessibilityService.instance
+            if (activeEngine == null) {
+                status.text = "SERVICE ACCESSIBILITY TERPUTUS"
+                sendButton.isEnabled = true
+                return@postDelayed
+            }
+            status.text = "MENGIRIM SATU GESTURE @${x.toInt()},${y.toInt()}"
+            activeEngine.startDiagnosticTap(x, y)
+            handler.postDelayed({
+                status.text = "HASIL ENGINE: ${TimesyncAccessibilityService.currentStatusText}\nPeriksa event di Touch Receiver."
+                sendButton.isEnabled = true
+            }, 1_200L)
+        }, 1_500L)
     }
 
     override fun onResume() {
