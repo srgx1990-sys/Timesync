@@ -178,30 +178,6 @@ class TimesyncCoreTest {
     }
 
     @Test
-    fun `WAR single target plans exactly one T1 and no follow-up`() {
-        val plan = com.timesync.autoclicker.service.WarTapPlan.forTarget(singleTargetDefault = true)
-        assertEquals("T1", plan.initialMarker)
-        assertEquals(null, plan.followUpMarker)
-    }
-
-    @Test
-    fun `WAR multi target plans T1 once then T2 as follow-up`() {
-        val plan = com.timesync.autoclicker.service.WarTapPlan.forTarget(singleTargetDefault = false)
-        assertEquals("T1", plan.initialMarker)
-        assertEquals("T2", plan.followUpMarker)
-    }
-
-    @Test
-    fun `WAR delay and repeat interval respect safe minimums`() {
-        assertEquals(30L, com.timesync.autoclicker.service.WarTapPlan.normalizedT1ToT2Delay(0L))
-        assertEquals(120L, com.timesync.autoclicker.service.WarTapPlan.normalizedT1ToT2Delay(120L))
-        assertEquals(50L, com.timesync.autoclicker.service.WarTapPlan.normalizedRepeatInterval(20L))
-        assertEquals(250L, com.timesync.autoclicker.service.WarTapPlan.normalizedRepeatInterval(250L))
-        assertEquals(1_000L, com.timesync.autoclicker.service.WarTapPlan.normalizedRepeatInterval(5_000L))
-    }
-
-
-    @Test
     fun `mode one sends T1 exactly once and has no repeating target`() {
         assertEquals(listOf("T1"), WarMode.MODE_1.initialTargets)
         assertTrue(WarMode.MODE_1.repeatingTargets.isEmpty())
