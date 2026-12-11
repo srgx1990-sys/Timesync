@@ -152,6 +152,7 @@ jobs:
 
       - name: Verify receiver touch in GitHub emulator (supplemental fallback)
         if: always()
+        timeout-minutes: 8
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
           api-level: 34
