@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   verify-and-build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -38,6 +38,9 @@ jobs:
       - name: Run all unit tests
         run: gradle --no-daemon testDebugUnitTest
 
+      - name: Build both diagnostic APKs
+        run: gradle --no-daemon :app:assembleDebug :touchreceiver:assembleDebug
+
       - name: Verify real touch receipt in Android emulator
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -45,6 +48,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: gradle --no-daemon :touchreceiver:connectedDebugAndroidTest
 
@@ -63,10 +67,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Build both diagnostic APKs
-        run: gradle --no-daemon :app:assembleDebug :touchreceiver:assembleDebug
-
       - name: Upload Timesync diagnostic APK
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: Timesync-Diagnostic-APK
@@ -75,6 +77,7 @@ jobs:
           retention-days: 14
 
       - name: Upload independent Touch Receiver APK
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: Touch-Receiver-APK
