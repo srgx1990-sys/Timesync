@@ -10,6 +10,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 /**
  * Three isolated checks:
@@ -123,11 +124,19 @@ class TouchReceiverInstrumentationTest {
         )
     }
 
+    private data class TouchObservation(
+        val rawX: Float,
+        val rawY: Float,
+        val downCount: Int,
+        val upCount: Int,
+        val eventCount: Int
+    )
+
     private fun tapDiagnosticButton(
         automation: UiAutomation,
         buttonText: String,
         stage: String
-    ) {
+    ): TouchObservation {
         val button = waitForNode(automation, 5_000L) { node ->
             node.text?.toString() == buttonText
         }
@@ -140,12 +149,25 @@ class TouchReceiverInstrumentationTest {
         assertTrue("$stage: Touch Receiver did not record ACTION_UP", received != null)
 
         val description = received!!.contentDescription.toString()
+        fun value(pattern: String): Float? =
+            Regex(pattern).find(description)?.groupValues?.get(1)?.toFloatOrNull()
+
         val eventCount = Regex("events=(\\d+)")
             .find(description)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val downCount = Regex("down=(\\d+)")
+            .find(description)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val upCount = Regex("up=(\\d+)")
+            .find(description)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val rawX = value("rawX=([0-9.]+)")
+        val rawY = value("rawY=([0-9.]+)")
+
         assertTrue(
-            "$stage: expected ACTION_DOWN and ACTION_UP; report=$description",
-            eventCount >= 2
+            "$stage: ACTION_DOWN/ACTION_UP missing; report=$description",
+            downCount >= 1 && upCount >= 1 && eventCount >= 2
         )
+        assertTrue("$stage: raw X coordinate missing; report=$description", rawX != null)
+        assertTrue("$stage: raw Y coordinate missing; report=$description", rawY != null)
+        return TouchObservation(rawX!!, rawY!!, downCount, upCount, eventCount)
     }
 
     @Test
@@ -157,27 +179,64 @@ class TouchReceiverInstrumentationTest {
         prepareDiagnosticActivity(automation)
 
         // First prove the actual saved-T1 route end-to-end.
-        tapDiagnosticButton(
+        val t1Touch = tapDiagnosticButton(
             automation,
             "UJI T1 • KOORDINAT TERSIMPAN",
             "STAGE 3 SAVED T1"
         )
 
-        // Return to the diagnostic launcher without tearing down the service
-        // or creating a second UiAutomation session.
+        // Bring the diagnostic launcher forward and read the exact resolved
+        // T1 pixel coordinate reported by the engine callback.
         shell(
             automation,
             "am start -W -n com.timesync.autoclicker/.TouchDiagnosticActivity"
         )
+        val engineStatus = waitForNode(automation, 5_000L) { node ->
+            node.text?.toString()?.contains("ANDROID CALLBACK COMPLETED") == true
+        }
+        assertTrue("STAGE 3 SAVED T1: engine callback coordinate not exposed", engineStatus != null)
+        val expected = Regex("@(\\d+),(\\d+)")
+            .find(engineStatus!!.text.toString())
+        assertTrue(
+            "STAGE 3 SAVED T1: expected resolved coordinate absent: ${engineStatus.text}",
+            expected != null
+        )
+        val expectedX = expected!!.groupValues[1].toFloat()
+        val expectedY = expected.groupValues[2].toFloat()
+        assertTrue(
+            "STAGE 3 SAVED T1: receiver X=${t1Touch.rawX} differs from engine X=$expectedX",
+            abs(t1Touch.rawX - expectedX) <= 2f
+        )
+        assertTrue(
+            "STAGE 3 SAVED T1: receiver Y=${t1Touch.rawY} differs from engine Y=$expectedY",
+            abs(t1Touch.rawY - expectedY) <= 2f
+        )
+
+        // Return to the diagnostic launcher without tearing down the service
+        // or creating a second UiAutomation session.
         val rawButton = waitForNode(automation, 5_000L) { node ->
             node.text?.toString() == "UJI RAW • TENGAH LAYAR"
         }
         assertTrue("STAGE 2 RAW CENTER: diagnostic activity did not return", rawButton != null)
 
-        tapDiagnosticButton(
+        val rawTouch = tapDiagnosticButton(
             automation,
             "UJI RAW • TENGAH LAYAR",
             "STAGE 2 RAW CENTER"
+        )
+        val sizeOutput = shell(automation, "wm size")
+        val size = Regex("(?:Physical|Override) size: (\\d+)x(\\d+)")
+            .findAll(sizeOutput).lastOrNull()
+        assertTrue("STAGE 2 RAW CENTER: could not read display size: $sizeOutput", size != null)
+        val centerX = size!!.groupValues[1].toFloat() / 2f
+        val centerY = size.groupValues[2].toFloat() / 2f
+        assertTrue(
+            "STAGE 2 RAW CENTER: receiver X=${rawTouch.rawX} expected=$centerX",
+            abs(rawTouch.rawX - centerX) <= 2f
+        )
+        assertTrue(
+            "STAGE 2 RAW CENTER: receiver Y=${rawTouch.rawY} expected=$centerY",
+            abs(rawTouch.rawY - centerY) <= 2f
         )
     }
 }
