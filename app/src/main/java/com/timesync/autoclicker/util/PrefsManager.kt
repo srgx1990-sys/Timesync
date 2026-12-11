@@ -48,14 +48,6 @@ object ScreenCoordinateMapper {
         val half = safeMarker / 2
         return center.coerceIn(half, safeExtent - (safeMarker - half))
     }
-
-    fun updateT3Coordinates(t3X: Int, t3Y: Int) {
-        val current = loadConfig()
-        val size = displaySize()
-        val editor = prefs.edit()
-        saveNormalizedCoordinates(editor, current.t1X, current.t1Y, current.t2X, current.t2Y, t3X, t3Y, size)
-        editor.apply()
-    }
 }
 
 class PrefsManager(context: Context) {
@@ -187,8 +179,17 @@ class PrefsManager(context: Context) {
 
     fun updateCoordinates(t1X: Int, t1Y: Int, t2X: Int, t2Y: Int) {
         val size = displaySize()
+        val current = loadConfig()
         val editor = prefs.edit()
-        saveNormalizedCoordinates(editor, t1X, t1Y, t2X, t2Y, loadConfig().t3X, loadConfig().t3Y, size)
+        saveNormalizedCoordinates(editor, t1X, t1Y, t2X, t2Y, current.t3X, current.t3Y, size)
+        editor.apply()
+    }
+
+    fun updateT3Coordinates(t3X: Int, t3Y: Int) {
+        val current = loadConfig()
+        val size = displaySize()
+        val editor = prefs.edit()
+        saveNormalizedCoordinates(editor, current.t1X, current.t1Y, current.t2X, current.t2Y, t3X, t3Y, size)
         editor.apply()
     }
 }
