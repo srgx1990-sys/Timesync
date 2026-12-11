@@ -45,7 +45,7 @@ jobs:
         run: gradle --no-daemon :app:assembleDebug :touchreceiver:assembleDebug :touchreceiver:assembleDebugAndroidTest
 
       - name: Authenticate to Google Cloud for Firebase Test Lab
-        if: ${{ env.FIREBASE_PROJECT_ID != '' && env.GCP_SA_KEY != '' }}
+        if: ${{ env.FIREBASE_PROJECT_ID != '' && env.GCP_SA_KEY != '' && vars.ENABLE_FIREBASE_TEST_LAB == 'true' }}
         uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ secrets.GCP_SA_KEY }}
@@ -150,8 +150,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Verify receiver touch in GitHub emulator (fallback when Firebase is not configured)
-        if: ${{ env.FIREBASE_PROJECT_ID == '' || env.GCP_SA_KEY == '' }}
+      - name: Verify receiver touch in GitHub emulator (supplemental fallback)
+        if: always()
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -160,7 +160,9 @@ jobs:
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: gradle --no-daemon :touchreceiver:connectedDebugAndroidTest
+          script: |
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            gradle --no-daemon :touchreceiver:connectedDebugAndroidTest
 
       - name: Upload unit test reports
         if: always()
