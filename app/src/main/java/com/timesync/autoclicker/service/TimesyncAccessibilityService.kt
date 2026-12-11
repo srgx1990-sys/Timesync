@@ -15,6 +15,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.timesync.autoclicker.engine.PuzzleSolverEngine
 import com.timesync.autoclicker.model.TimesyncConfig
+import com.timesync.autoclicker.model.WarMode
 import com.timesync.autoclicker.util.PrefsManager
 import com.timesync.autoclicker.util.TimeSyncManager
 
@@ -179,55 +180,27 @@ class TimesyncAccessibilityService : AccessibilityService() {
         currentOperationLabel = "WAR"
         currentStatusText = "WAR UNIVERSAL TERJADWAL → ${config.targetTimeText}"
 
-        if (config.targetApp.singleTargetDefault) {
-            scheduleShopeeWarWindow(config, token, targetEpochMs)
-        } else {
-            val scheduler = object : Runnable {
-                override fun run() {
-                    if (!isRunning || token != activeSessionToken) return
-                    if (!isTargetStillForeground()) return
-                    val remaining = targetEpochMs - TimeSyncManager.currentWibEpochMs()
-                    when {
-                        remaining > 50L -> handler.postDelayed(this, if (remaining > 500L) 100L else 10L)
-                        remaining > 0L -> handler.postDelayed(this, 1L)
-                        else -> {
-                            currentStatusText = "WAR EXECUTING!"
-                            runWarClickLoop(config, token)
-                        }
+        val scheduler = object : Runnable {
+            override fun run() {
+                if (!isRunning || token != activeSessionToken) return
+                if (!isTargetStillForeground()) return
+                val remaining = targetEpochMs - TimeSyncManager.currentWibEpochMs()
+                when {
+                    remaining > 50L -> handler.postDelayed(this, if (remaining > 500L) 100L else 10L)
+                    remaining > 0L -> handler.postDelayed(this, 1L)
+                    else -> {
+                        currentStatusText = "WAR EXECUTING • ${config.mode.name}"
+                        runWarClickLoop(config, token)
                     }
                 }
             }
-            handler.post(scheduler)
         }
+        handler.post(scheduler)
     }
 
-    /**
-     * Mode 1-target: T1 hanya dikirim satu kali pada jadwal. Tidak ada
-     * pengulangan T1 karena T1 adalah pemicu awal, bukan target spam.
-     */
-    private fun scheduleShopeeWarWindow(
-        config: TimesyncConfig,
-        token: Long,
-        targetEpochMs: Long,
-    ) {
-        val delayUntilTarget = (targetEpochMs - TimeSyncManager.currentWibEpochMs()).coerceAtLeast(0L)
-        handler.postDelayed({
-            if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return@postDelayed
-            currentStatusText = "WAR • T1 FIRST TAP"
-            dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat(), "T1") {
-                if (isRunning && token == activeSessionToken) {
-                    stopAutomation("WAR SELESAI • T1 SATU KALI")
-                }
-            }
-        }, delayUntilTarget)
-    }
-
-    /** One-shot coordinate verification: T1 once, then T2 once after configured delay. */
+    /** TEST validates each target configured by the selected mode exactly once. */
     fun startTest(config: TimesyncConfig) {
         stopAutomation("RESET TEST")
-        // Unlike WAR/SPAM, TEST validates raw screen coordinates on the
-        // currently visible app/site (for example touchscreentest.org).
-        // It must not require the selected shopping app to be foreground.
         activeTargetPackage = null
         activeConfig = config
         activeSessionToken = SystemClock.elapsedRealtime()
@@ -237,30 +210,33 @@ class TimesyncAccessibilityService : AccessibilityService() {
         currentOperationLabel = "TEST"
         consecutiveFailedDispatches = 0
         completedTapCount = 0
-        currentStatusText = "TEST UNIVERSAL • T1"
-        dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat(), "T1") {
-            if (!isRunning || token != activeSessionToken) return@dispatchTap
-            if (config.targetApp.singleTargetDefault) {
-                stopAutomation("TEST T1 GESTURE SELESAI • T2 TIDAK TERSEDIA")
-            } else {
-                handler.postDelayed({
-                    if (!isRunning || token != activeSessionToken) return@postDelayed
-                    currentStatusText = "TEST • T2"
-                    dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat(), "T2") {
-                        if (isRunning && token == activeSessionToken) {
-                            stopAutomation("TEST GESTURE T1/T2 SELESAI")
-                        }
-                    }
-                }, config.t1ToT2DelayMs.coerceAtLeast(30L))
+
+        val markers = when (config.mode) {
+            WarMode.MODE_1 -> listOf("T1")
+            WarMode.MODE_2 -> listOf("T1", "T2")
+            WarMode.MODE_3 -> listOf("T1", "T2", "T3")
+        }
+        fun dispatchAt(index: Int) {
+            if (!isRunning || token != activeSessionToken) return
+            val marker = markers[index]
+            val point = targetCoordinates(config, marker)
+            currentStatusText = "TEST • $marker (${index + 1}/${markers.size})"
+            dispatchTap(point.first, point.second, marker) {
+                if (!isRunning || token != activeSessionToken) return@dispatchTap
+                if (index == markers.lastIndex) {
+                    stopAutomation("TEST SELESAI • ${markers.joinToString(" -> ")}")
+                } else {
+                    handler.postDelayed({ dispatchAt(index + 1) }, config.t1ToT2DelayMs.coerceAtLeast(30L))
+                }
             }
         }
+        dispatchAt(0)
     }
-
     /** Repeated T2-only clicks, fixed at 500 ms; independent from WAR interval. */
     fun startSpam(config: TimesyncConfig) {
         stopAutomation("RESET SPAM")
-        if (config.targetApp.singleTargetDefault) {
-            currentStatusText = "SPAM T2 TIDAK TERSEDIA UNTUK TARGET 1 TOMBOL"
+        if (config.mode == WarMode.MODE_1) {
+            currentStatusText = "SPAM T2 TIDAK TERSEDIA PADA MODE 1"
             return
         }
         // SPAM T2 is universal: it uses the saved T2 screen coordinate on
@@ -286,38 +262,46 @@ class TimesyncAccessibilityService : AccessibilityService() {
         loop.run()
     }
 
-    /**
-     * WAR sends T1 once at the scheduled instant. For multi-target apps,
-     * T2 starts after the configured delay and is the only repeating target.
-     */
+    /** Mode 1 repeats T1; Mode 2 repeats T2 after one T1; Mode 3 alternates T2/T3 after one T1. */
     private fun runWarClickLoop(config: TimesyncConfig, token: Long) {
         if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return
-        val plan = WarTapPlan.forTarget(config.targetApp.singleTargetDefault)
-        currentStatusText = "WAR • ${plan.initialMarker} FIRST TAP"
-        dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat(), plan.initialMarker) {
+        if (config.mode == WarMode.MODE_1) {
+            repeatWarMarker(config, token, "T1")
+            return
+        }
+        currentStatusText = "WAR • T1 FIRST TAP"
+        dispatchTap(config.t1X.toFloat(), config.t1Y.toFloat(), "T1") {
             if (!isRunning || token != activeSessionToken) return@dispatchTap
-            val followUp = plan.followUpMarker
-            if (followUp == null) {
-                stopAutomation("WAR SELESAI • T1 SATU KALI")
-                return@dispatchTap
-            }
             currentStatusText = "WAR • T1 SELESAI, MENUNGGU T2"
             handler.postDelayed({
                 if (!isRunning || token != activeSessionToken) return@postDelayed
-                repeatWarFollowUp(config, token, followUp)
-            }, WarTapPlan.normalizedT1ToT2Delay(config.t1ToT2DelayMs))
+                repeatWarMarker(config, token, "T2")
+            }, config.t1ToT2DelayMs.coerceAtLeast(30L))
         }
     }
 
-    /** T2-only continuation; each next tap waits for the previous gesture callback. */
-    private fun repeatWarFollowUp(config: TimesyncConfig, token: Long, marker: String) {
-        val intervalMs = WarTapPlan.normalizedRepeatInterval(config.repeatIntervalMs)
+    private fun targetCoordinates(config: TimesyncConfig, marker: String): Pair<Float, Float> =
+        when (marker) {
+            "T1" -> config.t1X.toFloat() to config.t1Y.toFloat()
+            "T2" -> config.t2X.toFloat() to config.t2Y.toFloat()
+            else -> config.t3X.toFloat() to config.t3Y.toFloat()
+        }
+
+    private fun repeatWarMarker(config: TimesyncConfig, token: Long, firstMarker: String) {
+        val intervalMs = config.repeatIntervalMs.coerceIn(50L, 1_000L)
+        var nextMarker = firstMarker
         val loop = object : Runnable {
             override fun run() {
                 if (!isRunning || token != activeSessionToken || !isTargetStillForeground()) return
+                val marker = nextMarker
+                val point = targetCoordinates(config, marker)
                 val cycleStartedAt = SystemClock.elapsedRealtime()
-                dispatchTap(config.t2X.toFloat(), config.t2Y.toFloat(), marker) {
+                currentStatusText = "WAR • $marker"
+                dispatchTap(point.first, point.second, marker) {
                     if (!isRunning || token != activeSessionToken) return@dispatchTap
+                    if (config.mode == WarMode.MODE_3) {
+                        nextMarker = if (marker == "T2") "T3" else "T2"
+                    }
                     val remaining = intervalMs - (SystemClock.elapsedRealtime() - cycleStartedAt)
                     handler.postDelayed(this, remaining.coerceAtLeast(0L))
                 }
@@ -325,7 +309,6 @@ class TimesyncAccessibilityService : AccessibilityService() {
         }
         loop.run()
     }
-
     private fun handlePuzzleMonitoring(root: AccessibilityNodeInfo) {
         val now = SystemClock.elapsedRealtime()
         if (now - lastPuzzleAttemptMs < 250L) return
