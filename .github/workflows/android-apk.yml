@@ -55,7 +55,29 @@ jobs:
         if: ${{ env.FIREBASE_PROJECT_ID != '' && env.GCP_SA_KEY != '' }}
         uses: google-github-actions/setup-gcloud@v2
 
-      - name: Run T1 AccessibilityService test on Firebase physical device
+      - name: Select a supported Firebase physical device
+        if: ${{ env.FIREBASE_PROJECT_ID != '' && env.GCP_SA_KEY != '' }}
+        id: firebase-device
+        shell: bash
+        run: |
+          set -euo pipefail
+          gcloud firebase test android models list --format=json > /tmp/firebase-models.json
+          selection="$(jq -r '
+            [ .[] | select((.form // "" | ascii_upcase) == "PHYSICAL") ] as $physical
+            | ([ "35", "34", "36", "33" ] | map(. as $v | ($physical | map(select((.supportedVersionIds // []) | map(tostring) | index($v)) | .id // .modelId) | .[0] // empty) | select(length > 0) | "\(.)/\(.)") | .[0] // empty)
+          ' /tmp/firebase-models.json)"
+          if [ -z "$selection" ]; then
+            echo "No supported physical Firebase Test Lab device found for preferred Android API levels 35, 34, 36, or 33."
+            gcloud firebase test android models list
+            exit 1
+          fi
+          model="${selection%/*}"
+          version="${selection#*/}"
+          echo "model=$model" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Selected Firebase physical device: model=$model, Android API=$version"
+
+      - name: Run touch receiver instrumentation test on Firebase physical device
         if: ${{ env.FIREBASE_PROJECT_ID != '' && env.GCP_SA_KEY != '' }}
         run: |
           gcloud firebase test android run \
@@ -63,10 +85,10 @@ jobs:
             --app touchreceiver/build/outputs/apk/debug/touchreceiver-debug.apk \
             --test touchreceiver/build/outputs/apk/androidTest/debug/touchreceiver-debug-androidTest.apk \
             --additional-apks app/build/outputs/apk/debug/app-debug.apk \
-            --device model=oriole,version=34,orientation=portrait \
+            --device model=${{ steps.firebase-device.outputs.model }},version=${{ steps.firebase-device.outputs.version }},orientation=portrait \
             --timeout 5m \
-            --results-history-name="Timesync T1 Touch Diagnostic" \
-            --client-details matrixLabel=Timesync_T1_AccessibilityService
+            --results-history-name="Timesync Touch Receiver Diagnostic" \
+            --client-details matrixLabel=Timesync_Touch_Receiver_Instrumentation
 
       - name: Verify receiver touch in GitHub emulator (fallback when Firebase is not configured)
         if: ${{ env.FIREBASE_PROJECT_ID == '' || env.GCP_SA_KEY == '' }}
