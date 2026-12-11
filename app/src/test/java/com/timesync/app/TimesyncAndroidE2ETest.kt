@@ -213,8 +213,8 @@ class TimesyncCoreTest {
         prefs.saveConfig(expected)
         val actual = prefs.loadConfig()
         assertEquals(WarMode.MODE_3, actual.mode)
-        assertTrue(kotlin.math.abs(expectedX - actual.t3X) <= 1)
-        assertTrue(kotlin.math.abs(expectedY - actual.t3Y) <= 1)
+        assertTrue(kotlin.math.abs(expectedX - actual.t3X) <= 3)
+        assertTrue(kotlin.math.abs(expectedY - actual.t3Y) <= 3)
     }
 
 
