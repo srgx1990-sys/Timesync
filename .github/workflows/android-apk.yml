@@ -111,6 +111,18 @@ jobs:
           fi
           exit "$test_exit"
 
+      - name: Normalize Firebase result paths for artifact upload
+        if: always()
+        shell: bash
+        run: |
+          if [ -d firebase-results ]; then
+            find firebase-results -depth -name '*:*' -print0 | while IFS= read -r -d '' path; do
+              safe_path="$(printf '%s' "$path" | tr ':' '_')"
+              mv "$path" "$safe_path"
+            done
+            find firebase-results -maxdepth 4 -type f -printf '%p (%s bytes)\\n' | head -200
+          fi
+
       - name: Upload Firebase instrumentation diagnostics
         if: always()
         uses: actions/upload-artifact@v4
