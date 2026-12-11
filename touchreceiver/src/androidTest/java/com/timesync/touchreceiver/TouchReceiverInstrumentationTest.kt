@@ -149,22 +149,35 @@ class TouchReceiverInstrumentationTest {
     }
 
     @Test
-    fun stage1_accessibilityServiceIsEnabledAndConnected() {
+    fun accessibilityService_rawCenter_and_savedT1_reachReceiver() {
+        // Keep one UiAutomation session for the entire integration flow.
+        // Disconnecting/recreating UiAutomation between JUnit methods can
+        // unbind the app AccessibilityService on some Test Lab device images.
         val automation = diagnosticAutomation()
         prepareDiagnosticActivity(automation)
-    }
 
-    @Test
-    fun stage2_rawCenterDispatchGestureReachesReceiver() {
-        val automation = diagnosticAutomation()
-        prepareDiagnosticActivity(automation)
-        tapDiagnosticButton(automation, "UJI RAW • TENGAH LAYAR", "STAGE 2 RAW CENTER")
-    }
+        // First prove the actual saved-T1 route end-to-end.
+        tapDiagnosticButton(
+            automation,
+            "UJI T1 • KOORDINAT TERSIMPAN",
+            "STAGE 3 SAVED T1"
+        )
 
-    @Test
-    fun stage3_savedT1CoordinateDispatchGestureReachesReceiver() {
-        val automation = diagnosticAutomation()
-        prepareDiagnosticActivity(automation)
-        tapDiagnosticButton(automation, "UJI T1 • KOORDINAT TERSIMPAN", "STAGE 3 SAVED T1")
+        // Return to the diagnostic launcher without tearing down the service
+        // or creating a second UiAutomation session.
+        shell(
+            automation,
+            "am start -W -n com.timesync.autoclicker/.TouchDiagnosticActivity"
+        )
+        val rawButton = waitForNode(automation, 5_000L) { node ->
+            node.text?.toString() == "UJI RAW • TENGAH LAYAR"
+        }
+        assertTrue("STAGE 2 RAW CENTER: diagnostic activity did not return", rawButton != null)
+
+        tapDiagnosticButton(
+            automation,
+            "UJI RAW • TENGAH LAYAR",
+            "STAGE 2 RAW CENTER"
+        )
     }
 }
