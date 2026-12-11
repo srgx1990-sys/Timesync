@@ -277,6 +277,24 @@ class TimesyncAccessibilityService : AccessibilityService() {
      * puzzle, payment, T1/T2 sequence, or repeat loop is involved.
      */
     fun startDiagnosticTap(x: Float, y: Float) {
+        beginDiagnosticTap(x, y, "DIAG")
+    }
+
+    /** Diagnostic-only route that exercises the same saved-coordinate and live-marker resolver as T1/T2. */
+    fun startDiagnosticTargetTap(marker: String) {
+        val config = PrefsManager(applicationContext).loadConfig()
+        val point = when (marker) {
+            "T1" -> config.t1X.toFloat() to config.t1Y.toFloat()
+            "T2" -> config.t2X.toFloat() to config.t2Y.toFloat()
+            else -> {
+                currentStatusText = "DIAG DITOLAK • MARKER TIDAK VALID"
+                return
+            }
+        }
+        beginDiagnosticTap(point.first, point.second, marker)
+    }
+
+    private fun beginDiagnosticTap(x: Float, y: Float, marker: String) {
         stopAutomation("RESET DIAGNOSTIC")
         val config = PrefsManager(applicationContext).loadConfig()
         activeTargetPackage = null
@@ -288,10 +306,10 @@ class TimesyncAccessibilityService : AccessibilityService() {
         currentOperationLabel = "DIAGNOSTIC"
         consecutiveFailedDispatches = 0
         completedTapCount = 0
-        currentStatusText = "DIAG • REQUEST @${x.toInt()},${y.toInt()}"
-        dispatchTap(x, y, "DIAG") {
+        currentStatusText = "DIAG • REQUEST $marker @${x.toInt()},${y.toInt()}"
+        dispatchTap(x, y, marker) {
             if (isRunning && token == activeSessionToken) {
-                stopAutomation("DIAG CALLBACK COMPLETED • PERIKSA TARGET")
+                stopAutomation("DIAG CALLBACK COMPLETED • $marker • PERIKSA RECEIVER")
             }
         }
     }
