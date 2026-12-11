@@ -1,5 +1,8 @@
 package com.timesync.autoclicker
 
+import android.content.ComponentName
+import android.content.Intent
+import android.content.ActivityNotFoundException
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -86,11 +89,15 @@ class TouchDiagnosticActivity : AppCompatActivity() {
             Toast.makeText(this, "Aktifkan Accessibility Service Timesync terlebih dahulu.", Toast.LENGTH_LONG).show()
             return
         }
-        val receiverIntent = packageManager.getLaunchIntentForPackage("com.timesync.touchreceiver")
-        if (receiverIntent == null) {
-            Toast.makeText(this, "Touch Receiver belum terpasang.", Toast.LENGTH_LONG).show()
-            return
-        }
+        // Use an explicit component instead of getLaunchIntentForPackage().
+        // Android 11+ package-visibility filtering can make that lookup return
+        // null even when the separately installed receiver APK is present.
+        val receiverIntent = Intent().setComponent(
+            ComponentName(
+                "com.timesync.touchreceiver",
+                "com.timesync.touchreceiver.TouchReceiverActivity"
+            )
+        )
 
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
@@ -102,6 +109,10 @@ class TouchDiagnosticActivity : AppCompatActivity() {
         status.text = "MEMBUKA RECEIVER • MENUNGGU 1,5 DETIK..."
         try {
             startActivity(receiverIntent)
+        } catch (error: ActivityNotFoundException) {
+            status.text = "RECEIVER TIDAK TERPASANG / ACTIVITY TIDAK DITEMUKAN"
+            actionButtons.forEach { it.isEnabled = true }
+            return
         } catch (error: Exception) {
             status.text = "GAGAL MEMBUKA RECEIVER: ${error.javaClass.simpleName}"
             actionButtons.forEach { it.isEnabled = true }
