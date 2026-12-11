@@ -202,9 +202,9 @@ class TimesyncCoreTest {
 
 
     @Test
-    fun `mode one repeats only T1 and has no initial one-shot phase`() {
-        assertTrue(WarMode.MODE_1.initialTargets.isEmpty())
-        assertEquals(listOf("T1"), WarMode.MODE_1.repeatingTargets)
+    fun `mode one sends T1 exactly once and has no repeating target`() {
+        assertEquals(listOf("T1"), WarMode.MODE_1.initialTargets)
+        assertTrue(WarMode.MODE_1.repeatingTargets.isEmpty())
     }
 
     @Test
